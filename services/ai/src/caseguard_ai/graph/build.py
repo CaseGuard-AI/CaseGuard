@@ -14,13 +14,20 @@ One pass over the judgments in ``corpus.documents``:
   number (the same court preferred).
 - ``OVERRULES`` only from an explicit ``raw.overrules`` list (§9.2). The collector does not emit
   that key yet; nothing is ever inferred.
+- ``AMENDS``, ``SUBSTITUTES``, ``INSERTS``, ``OMITS`` and ``REPEALS`` (FR-GRAPH-2) from
+  ``corpus.amendment_events`` (#275, loaded by ``pnpm temporal:load``): amending act → section,
+  dated by the commencement, with the event's method, confirmation and verification status. The
+  section entity is the one ``CITES_SECTION`` uses ("s.497 CrPC"), so citations and amendments
+  meet on one node.
 
 Every edge carries its provenance: the judgment it came from, the extraction method and a
 confidence. Metadata beats regex for the same relation.
 
 **Idempotent.** New edges are staged, upserted on the identity key, and machine edges the run
 no longer produced are deleted; human-entered or human-confirmed edges are never touched. A
-re-run over an unchanged corpus changes nothing.
+re-run over an unchanged corpus changes nothing. Amendment edges mirror
+``corpus.amendment_events`` exactly: the events table is their source of truth (human
+confirmation lives on the event), so an edge whose event is gone is removed.
 """
 
 from __future__ import annotations
@@ -302,6 +309,7 @@ _REMOVE_STALE = text(
     f"""
     DELETE FROM corpus.graph_edges g
      WHERE g.extraction_method IN ('metadata', 'regex') AND NOT g.human_confirmed
+       AND NOT (g.type = ANY(:amendment_types))
        AND NOT EXISTS (
            SELECT 1 FROM ({_RESOLVED}) n
             WHERE (n.type, n.src, n.dst, n.provenance_doc_id)
@@ -333,6 +341,171 @@ def _entity_params(entities: Iterable[Entity]) -> list[dict[str, Any]]:
         }
         for e in entities
     ]
+
+
+# ── amendment edges (FR-GRAPH-2, #275) ─────────────────────────────────────────────────────
+
+AMENDMENT_EDGES = {
+    "amend": "AMENDS",
+    "substitute": "SUBSTITUTES",
+    "insert": "INSERTS",
+    "omit": "OMITS",
+    "repeal": "REPEALS",
+}
+HUMAN_CONFIRMED_CONFIDENCE = 1.0
+NEEDS_CONFIRMATION_CONFIDENCE = 0.5  # flagged for a human (§10.1)
+
+
+def section_label(act_code: str, section_id: str) -> str:
+    """The section entity key the citation pass uses: "s.497 CrPC", "Art.199 Constitution"."""
+    if act_code == "Constitution":
+        return f"Art.{section_id} {act_code}"
+    if section_id.startswith("O."):  # a CPC First Schedule rule, "O.XXI.r.60"
+        return f"{section_id} {act_code}"
+    return f"s.{section_id} {act_code}"
+
+
+def _act_entity(title: str, doc_id: uuid.UUID | None) -> Entity:
+    if doc_id is not None:
+        return Entity("amendment_act", doc_key(doc_id), title, doc_id)
+    return Entity("amendment_act", "act:" + " ".join(title.lower().split()), title)
+
+
+def _confidence(event: Any) -> float:
+    if event.human_confirmed:
+        return HUMAN_CONFIRMED_CONFIDENCE
+    if event.needs_confirmation:
+        return NEEDS_CONFIRMATION_CONFIDENCE
+    return CONFIDENCE[REGEX] if event.extraction_method == REGEX else CONFIDENCE[METADATA]
+
+
+@dataclass
+class AmendmentCounts:
+    inserted: int = 0
+    updated: int = 0
+    removed: int = 0
+
+
+_EVENTS = text(
+    """
+    SELECT act_code, section_id, change_type, amending_act_title, amending_document_id,
+           commencement_date, extraction_method, needs_confirmation, human_confirmed,
+           verification_status
+      FROM corpus.amendment_events
+     ORDER BY act_code, event_key
+    """
+)
+
+_STAGE_AMENDMENTS = text(
+    """
+    CREATE TEMPORARY TABLE graph_build_amendments (
+        type text, src_type text, src_key text, dst_type text, dst_key text,
+        provenance_doc_id uuid, extraction_method text, confidence double precision,
+        valid_from date, human_confirmed boolean, verification_status text
+    ) ON COMMIT DROP
+    """
+)
+
+_STAGE_AMENDMENT = text(
+    """
+    INSERT INTO graph_build_amendments VALUES (:type, :src_type, :src_key, :dst_type, :dst_key,
+        :provenance_doc_id, :extraction_method, :confidence, :valid_from, :human_confirmed,
+        :verification_status)
+    """
+)
+
+_AMENDMENTS = """
+    SELECT b.type, s.id AS src, d.id AS dst, b.provenance_doc_id, b.extraction_method,
+           b.confidence, b.valid_from, b.human_confirmed, b.verification_status
+      FROM graph_build_amendments b
+      JOIN corpus.graph_entities s ON (s.type, s.key) = (b.src_type, b.src_key)
+      JOIN corpus.graph_entities d ON (d.type, d.key) = (b.dst_type, b.dst_key)
+"""
+
+# provenance_doc_id is NULL while the amending act is not in the corpus, and NULLs never
+# conflict on the identity key, so these match with IS NOT DISTINCT FROM instead of ON CONFLICT.
+_SAME = """
+    n.type = g.type AND n.src = g.src_entity AND n.dst = g.dst_entity
+    AND n.provenance_doc_id IS NOT DISTINCT FROM g.provenance_doc_id
+"""
+
+_REMOVE_AMENDMENTS = text(
+    f"""
+    DELETE FROM corpus.graph_edges g
+     WHERE g.type = ANY(:types)
+       AND NOT EXISTS (SELECT 1 FROM ({_AMENDMENTS}) n WHERE {_SAME})
+    """  # noqa: S608 - fixed fragments, no input
+)
+
+_UPDATE_AMENDMENTS = text(
+    f"""
+    UPDATE corpus.graph_edges g
+       SET extraction_method = n.extraction_method, confidence = n.confidence,
+           valid_from = n.valid_from, human_confirmed = n.human_confirmed,
+           verification_status = n.verification_status
+      FROM ({_AMENDMENTS}) n
+     WHERE {_SAME}
+       AND (g.extraction_method, g.confidence, g.valid_from, g.human_confirmed,
+            g.verification_status)
+           IS DISTINCT FROM (n.extraction_method, n.confidence, n.valid_from,
+                             n.human_confirmed, n.verification_status)
+    """  # noqa: S608 - fixed fragments, no input
+)
+
+_INSERT_AMENDMENTS = text(
+    f"""
+    INSERT INTO corpus.graph_edges (type, src_entity, dst_entity, provenance_doc_id,
+                                    extraction_method, confidence, valid_from, human_confirmed,
+                                    verification_status)
+    SELECT n.type, n.src, n.dst, n.provenance_doc_id, n.extraction_method, n.confidence,
+           n.valid_from, n.human_confirmed, n.verification_status
+      FROM ({_AMENDMENTS}) n
+     WHERE NOT EXISTS (SELECT 1 FROM corpus.graph_edges g WHERE {_SAME})
+    """  # noqa: S608 - fixed fragments, no input
+)
+
+
+def sync_amendment_edges(conn: Connection, resolver: Resolver) -> AmendmentCounts:
+    """Make the amendment edges match ``corpus.amendment_events`` (FR-GRAPH-2)."""
+    entities: dict[EntityKey, Entity] = {}
+    staged: dict[tuple[str, EntityKey, EntityKey, uuid.UUID | None], dict[str, Any]] = {}
+    for event in conn.execute(_EVENTS):
+        act = _act_entity(event.amending_act_title, event.amending_document_id)
+        label = section_label(event.act_code, event.section_id)
+        section = Entity("section", label, label, resolver.statutes.get(event.act_code))
+        src, dst = (act.type, act.key), (section.type, section.key)
+        entities.setdefault(src, act)
+        entities.setdefault(dst, section)
+        edge_type = AMENDMENT_EDGES[event.change_type]
+        # One edge per act, section and change: two events that collapse keep the first.
+        staged.setdefault(
+            (edge_type, src, dst, event.amending_document_id),
+            {
+                "type": edge_type,
+                "src_type": src[0],
+                "src_key": src[1],
+                "dst_type": dst[0],
+                "dst_key": dst[1],
+                "provenance_doc_id": event.amending_document_id,
+                "extraction_method": event.extraction_method,
+                "confidence": _confidence(event),
+                "valid_from": event.commencement_date,
+                "human_confirmed": event.human_confirmed,
+                "verification_status": event.verification_status,
+            },
+        )
+    if entities:
+        conn.execute(_UPSERT_ENTITY, _entity_params(entities.values()))
+    conn.execute(_STAGE_AMENDMENTS)
+    if staged:
+        conn.execute(_STAGE_AMENDMENT, list(staged.values()))
+    counts = AmendmentCounts()
+    counts.removed = conn.execute(
+        _REMOVE_AMENDMENTS, {"types": list(AMENDMENT_EDGES.values())}
+    ).rowcount
+    counts.updated = conn.execute(_UPDATE_AMENDMENTS).rowcount
+    counts.inserted = conn.execute(_INSERT_AMENDMENTS).rowcount
+    return counts
 
 
 def build(engine: Engine) -> Report:
@@ -393,7 +566,13 @@ def build(engine: Engine) -> Report:
             )
         counts = conn.execute(_UPSERT_EDGES).one()
         report.inserted, report.updated = int(counts.inserted), int(counts.updated)
-        report.removed = conn.execute(_REMOVE_STALE).rowcount
+        report.removed = conn.execute(
+            _REMOVE_STALE, {"amendment_types": list(AMENDMENT_EDGES.values())}
+        ).rowcount
+        amended = sync_amendment_edges(conn, resolver)
+        report.inserted += amended.inserted
+        report.updated += amended.updated
+        report.removed += amended.removed
         conn.execute(_REMOVE_ORPHANS)
         report.entities = conn.execute(
             text("SELECT count(*) FROM corpus.graph_entities")

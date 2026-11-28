@@ -197,6 +197,14 @@ pnpm data:pull -- --dump latest|<date>[-N]|eval-frozen-N [--from DIR] [--yes]  #
 - **Search** (ADR-0011): `POST /ai/v1/precedents/search` runs `retrieve()` over judgments only, groups the chunks by judgment (`retrieved`), then adds judgments one hop away through `CITES_JUDGMENT`, `CONNECTED_CASE` or a shared section (`graph_derived`, with `via`), up to 2 under each retrieved hit. `overruled` comes from an incoming `OVERRULES` edge; `graphAvailable` is false until the graph is built. No model is called.
 - **Relationships:** `GET /ai/v1/precedents/{sourceId}/relationships`, outgoing then incoming, 404 for anything but a judgment. Traversal (`graph/traverse.py`) is one recursive CTE, depth ≤ 2.
 
+## Temporal data layer (#275)
+
+- **Tables** (`0004_temporal`, PRD §10 option (b)): `corpus.amendment_events` (amending act → section, `change_type` amend/substitute/insert/omit/repeal, commencement, `source_url`, `needs_confirmation`, `human_confirmed`, verification status) and `corpus.section_versions` (full text per version, `[valid_from, valid_to)`, `recorded_at`, `is_current`). At most one current version per section; a trigger refuses `DELETE` on versions (FR-TEMP-1).
+- **Load:** `pnpm temporal:load [-- FILE ...]` (default `services/ai/temporal/*.yaml`; `--check` validates without a database), then `pnpm ai:graph-build` for the `AMENDS`/`SUBSTITUTES`/`INSERTS`/`OMITS`/`REPEALS` edges. Idempotent; a file that drops a recorded version is refused.
+- **Query:** `temporal/store.py:as_of(conn, act, section_id, date)` gives the version in force, its period and the amendments since, or `not_curated` / `before_coverage` / `not_in_force`, never the current text for an uncovered date. `pnpm temporal:as-of -- FWA 3 2004-01-01`.
+- **Not in the corpus dump:** the curation YAML in git is the source. Reload after a restore.
+- The format and how to check a real history: [docs/engineering/temporal-curation.md](../../docs/engineering/temporal-curation.md). Wiring into answers and the UI is a later issue.
+
 ## Drafting (#212)
 
 - `GET /ai/v1/drafting/templates`: the bail application (s.497/498 CrPC), plaint (Order VII CPC) and legal notice, from `drafting/templates/*.yaml`. Each template has a `version`, fields (with the `caseField` apps/api fills them from) and sections in document order. Bump `version` whenever a field or section changes. A file that doesn't validate fails at load.
