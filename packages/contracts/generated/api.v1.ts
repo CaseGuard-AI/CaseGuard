@@ -1598,10 +1598,15 @@ export interface components {
                 support?: "pass" | "uncertain" | "fail" | "not_run";
                 /** @enum {string} */
                 currency?: "current" | "historical" | "unknown";
-                /** @description How the support verdict was reached: "nli", or "nli+llm" when the NLI model was uncertain and the judge decided (FR-TRUST-3). Only present when support ran. */
+                /** @description How the support verdict was reached: "nli", or "nli+llm" when the NLI model was uncertain and the judge was asked (FR-TRUST-3). Only present when support ran. */
                 support_method?: string;
                 /** @description P(entailment) from the NLI model, 0 to 1. Only present when support ran. */
                 support_score?: number;
+                /**
+                 * @description The LLM judge's own verdict, present only when it was asked ("nli+llm"). A judge pass counts only when support_score is at least SUPPORT_LLM_PASS_FLOOR; below it `support` stays uncertain (#270), so `support` can differ from this.
+                 * @enum {string}
+                 */
+                judge_verdict?: "pass" | "uncertain" | "fail";
             };
         };
         Citation: {
