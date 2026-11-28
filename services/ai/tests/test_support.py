@@ -10,6 +10,7 @@ import pytest
 
 from caseguard_ai.gateway.client import ChatResult, GatewayError, NoProviderError
 from caseguard_ai.trust.prompts import support_v1
+from caseguard_ai.trust.status import decide
 from caseguard_ai.trust.support import (
     FallbackSupportChecker,
     LlmSupportChecker,
@@ -131,19 +132,22 @@ class FakeGateway:
 class FixedNli:
     model_id = "fixed-nli"
 
-    def __init__(self, verdict: str) -> None:
+    def __init__(self, verdict: str, score: float | None = 0.4) -> None:
         self.verdict = verdict
+        self.score = score
         self.calls = 0
 
     def check(
         self, claim: str, evidence: str, *, allowed_providers: list[str] | None = None
     ) -> SupportResult:
         self.calls += 1
-        return SupportResult(self.verdict, 0.4, "nli")  # type: ignore[arg-type]
+        return SupportResult(self.verdict, self.score, "nli")  # type: ignore[arg-type]
 
 
-def fallback(nli_verdict: str, gateway: FakeGateway) -> FallbackSupportChecker:
-    return FallbackSupportChecker(FixedNli(nli_verdict), LlmSupportChecker(gateway))  # type: ignore[arg-type]
+def fallback(
+    nli_verdict: str, gateway: FakeGateway, *, score: float | None = 0.4
+) -> FallbackSupportChecker:
+    return FallbackSupportChecker(FixedNli(nli_verdict, score), LlmSupportChecker(gateway))  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("nli_verdict", ["pass", "fail"])
@@ -160,11 +164,59 @@ def test_an_uncertain_nli_asks_the_judge(reply: str, verdict: str) -> None:
     result = fallback("uncertain", gateway).check(
         "the claim", "the evidence", allowed_providers=["ollama"]
     )
-    assert result == SupportResult(verdict, 0.4, "nli+llm")  # type: ignore[arg-type]
+    assert result == SupportResult(verdict, 0.4, "nli+llm", judge_verdict=verdict)  # type: ignore[arg-type]
     (messages,) = gateway.messages
     assert messages[0]["content"] == support_v1.SYSTEM
     assert "CLAIM: the claim" in messages[1]["content"]
     assert "EVIDENCE: the evidence" in messages[1]["content"]
+
+
+# #270: on the QSO art. 38 question the judge passed three citations whose NLI entailment was
+# 0.0046, 0.0054 and 0.0911, and they showed as verified. A judge pass can't lift a citation
+# whose NLI entailment is below the floor.
+@pytest.mark.parametrize("score", [0.0046, 0.0054, 0.0911])
+def test_a_judge_pass_below_the_nli_floor_stays_uncertain(score: float) -> None:
+    gateway = FakeGateway("SUPPORTED")
+    result = fallback("uncertain", gateway, score=score).check(
+        "c", "e", allowed_providers=["ollama"]
+    )
+    assert result == SupportResult("uncertain", score, "nli+llm", judge_verdict="pass")
+    assert decide("pass", result.verdict) == "needs_review"
+
+
+@pytest.mark.parametrize("score", [0.2, 0.35])
+def test_a_judge_pass_at_or_above_the_floor_passes(score: float) -> None:
+    gateway = FakeGateway("SUPPORTED")
+    result = fallback("uncertain", gateway, score=score).check(
+        "c", "e", allowed_providers=["ollama"]
+    )
+    assert result.verdict == "pass"
+
+
+@pytest.mark.parametrize("score", [0.005, None])
+def test_a_judge_fail_is_never_softened_by_the_floor(score: float | None) -> None:
+    gateway = FakeGateway("NOT_SUPPORTED")
+    result = fallback("uncertain", gateway, score=score).check(
+        "c", "e", allowed_providers=["ollama"]
+    )
+    assert result.verdict == "fail"
+
+
+def test_a_judge_pass_without_an_nli_score_stays_uncertain() -> None:
+    gateway = FakeGateway("SUPPORTED")
+    result = fallback("uncertain", gateway, score=None).check(
+        "c", "e", allowed_providers=["ollama"]
+    )
+    assert result.verdict == "uncertain" and result.judge_verdict == "pass"
+
+
+def test_the_floor_is_configurable() -> None:
+    checker = FallbackSupportChecker(
+        FixedNli("uncertain", 0.1),
+        LlmSupportChecker(FakeGateway("SUPPORTED")),  # type: ignore[arg-type]
+        llm_pass_floor=0.05,
+    )
+    assert checker.check("c", "e", allowed_providers=["ollama"]).verdict == "pass"
 
 
 def test_the_judge_is_skipped_when_the_allow_list_has_no_judge() -> None:

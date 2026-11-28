@@ -45,6 +45,8 @@ class EmbeddingSettings(BaseSettings):
     support_pass_threshold: float = 0.7  # P(entailment) at or above this → pass
     support_fail_threshold: float = 0.7  # P(contradiction) at or above this → fail
     support_llm_fallback: bool = True  # ask the judge role when NLI is uncertain (if allowed)
+    # A judge pass counts only when P(entailment) is at least this; below it → uncertain (#270).
+    support_llm_pass_floor: float = 0.2
 
 
 class DatabaseSettings(BaseSettings):

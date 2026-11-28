@@ -9,7 +9,9 @@ deterministic existence check has passed, and its verdict can never lift a faile
   the fail threshold → ``fail``; anything else → ``uncertain``.
 - ``FallbackSupportChecker``: NLI first, and the LLM judge (``LlmSupportChecker``) only when NLI
   is uncertain **and** the request's allow-list reaches a judge provider. It never widens the
-  allow-list (SEC-11); without an allowed judge the NLI verdict stands.
+  allow-list (SEC-11); without an allowed judge the NLI verdict stands. A judge ``pass`` counts
+  only when NLI's P(entailment) is at least ``llm_pass_floor`` (#270): below it the result stays
+  ``uncertain``, so the citation needs review. The judge's own verdict is kept for the audit.
 - ``StubSupportChecker``: a deterministic stand-in for tests and CI (word overlap). Never use it
   for real answers.
 
@@ -41,6 +43,7 @@ class SupportResult:
     verdict: Verdict
     score: float | None  # P(entailment) from NLI; None when no model score exists
     method: str  # "nli", "nli+llm", "stub"
+    judge_verdict: Verdict | None = None  # the LLM judge's own verdict, when it was asked
 
 
 class SupportChecker(Protocol):
@@ -190,11 +193,23 @@ class LlmSupportChecker:
 
 
 class FallbackSupportChecker:
-    """NLI, then the judge only when NLI is uncertain and the request allows a judge."""
+    """NLI, then the judge only when NLI is uncertain and the request allows a judge.
 
-    def __init__(self, nli: SupportChecker, judge: LlmSupportChecker | None) -> None:
+    The judge can't lift a citation NLI finds almost no entailment for: a judge ``pass`` with
+    P(entailment) below ``llm_pass_floor`` (or no NLI score) stays ``uncertain`` (#270, NFR-4).
+    A judge ``fail`` always stands, because it only makes the result stricter.
+    """
+
+    def __init__(
+        self,
+        nli: SupportChecker,
+        judge: LlmSupportChecker | None,
+        *,
+        llm_pass_floor: float = 0.2,
+    ) -> None:
         self.nli = nli
         self.judge = judge
+        self.llm_pass_floor = llm_pass_floor
         self.model_id = nli.model_id + (f"+{judge.model_id}" if judge else "")
 
     def check(
@@ -206,7 +221,12 @@ class FallbackSupportChecker:
         if not self.judge.available(allowed_providers):
             return first
         judged = self.judge.check(claim, evidence, allowed_providers=allowed_providers)
-        return SupportResult(judged.verdict, first.score, f"{first.method}+llm")
+        verdict = judged.verdict
+        if verdict == "pass" and (first.score is None or first.score < self.llm_pass_floor):
+            verdict = "uncertain"
+        return SupportResult(
+            verdict, first.score, f"{first.method}+llm", judge_verdict=judged.verdict
+        )
 
 
 # ── test stand-in ──────────────────────────────────────────────────────────────────────────
