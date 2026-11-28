@@ -58,6 +58,10 @@ RUNS = TESTSET_ROOT.parent / "runs"
 REPO = TESTSET_ROOT.parents[1]
 # The corpus the test set was frozen against (eval/testset/README.md, "Freezing").
 CORPUS_LABEL = "eval-frozen-2"
+# What each pinned corpus must look like, so a run can't claim a label the database doesn't hold.
+CORPUS_PINS: dict[str, dict[str, str]] = {
+    "eval-frozen-2": {"chunker_version": "2", "alembic_revision": "0003"},
+}
 RUN_FORMAT = 1
 
 BASELINES: dict[str, PipelineConfig] = {
@@ -433,7 +437,18 @@ def corpus_state(engine: Any, label: str) -> dict[str, Any]:
             k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in meta.items()
         }
     out["alembic_revision"] = revision[0] if revision else None
+    out["label_mismatch"] = label_mismatch(out)
     return out
+
+
+def label_mismatch(corpus: dict[str, Any]) -> list[str]:
+    """How the live corpus differs from its label's pin; empty when it matches or is unpinned."""
+    pin = CORPUS_PINS.get(corpus["label"], {})
+    live = {
+        "chunker_version": str((corpus.get("meta") or {}).get("chunker_version")),
+        "alembic_revision": str(corpus.get("alembic_revision")),
+    }
+    return [f"{k}={live[k]} (pin {v})" for k, v in pin.items() if live[k] != v]
 
 
 def configuration(
@@ -651,6 +666,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     for name in names:
         config = BASELINES[name]
         pipeline, settings = _build_pipeline(config, args.providers)
+        corpus = corpus_state(pipeline.engine, args.corpus_label)
+        if corpus.get("label_mismatch"):
+            print(
+                f"warning: the database doesn't hold {args.corpus_label}: "
+                f"{'; '.join(corpus['label_mismatch'])}. Restore it with pnpm data:pull -- "
+                f"--dump {args.corpus_label}, or pass --corpus-label for what you have. The run "
+                "file records the mismatch.",
+                file=sys.stderr,
+            )
         started = datetime.now(UTC)
         print(f"{name} ({config.label}) on {path.name}: {len(rows)} questions", file=sys.stderr)
         try:
@@ -671,7 +695,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             finished=datetime.now(UTC),
             config=configuration(name, config, settings, pipeline.support_checker),
             testset=testset,
-            corpus=corpus_state(pipeline.engine, args.corpus_label),
+            corpus=corpus,
             git=code,
             allowed_providers=args.providers,
             limit=args.limit,

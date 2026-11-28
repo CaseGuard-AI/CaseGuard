@@ -22,7 +22,7 @@ pnpm eval:run -- compare eval/runs/a.json eval/runs/b.json
 
 "Full" (B2 + graph) comes once graph expansion is wired into research. RAGAS isn't run yet, so `ragas` is `null` in every run file.
 
-Dev is the default. `--heldout` is for measured runs only, and the runner refuses it if `heldout.jsonl` no longer matches `FROZEN.sha256`. `--providers` is the allow-list, as the api sends it (default: local providers only, SEC-11). `--corpus-label` records which snapshot you restored (default `eval-frozen-2`). The runner can't tell a restored dump from a hand-edited corpus, so the run file also records the live `corpus_meta` row, the document and chunk counts, and the Alembic revision.
+Dev is the default. `--heldout` is for measured runs only, and the runner refuses it if `heldout.jsonl` no longer matches `FROZEN.sha256`. `--providers` is the allow-list, as the api sends it (default: local providers only, SEC-11). `--corpus-label` records which snapshot you restored (default `eval-frozen-2`). The run file also records the live `corpus_meta` row, the document and chunk counts, and the Alembic revision. If those don't match the label's pin (`eval-frozen-2` means chunker version 2 at AI migration `0003`), the runner warns and writes the differences to `corpus.label_mismatch`. A run with a mismatch isn't a measured run.
 
 Eval runs **write nothing to the database**. Each question goes through the same retrieve, generate and verify steps as `answer_question`, but the trace isn't stored, so `ai.answer_traces` keeps only real answers. The run file holds what a trace would.
 

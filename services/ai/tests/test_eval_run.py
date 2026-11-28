@@ -463,6 +463,14 @@ def test_compare_prints_one_row_per_run(tmp_path: Path) -> None:
     assert "the runs differ in commits" in table
 
 
+def test_a_corpus_that_is_not_its_pin_is_reported() -> None:
+    live = {"label": "eval-frozen-2", "meta": {"chunker_version": "1"}, "alembic_revision": "0003"}
+    assert ev.label_mismatch(live) == ["chunker_version=1 (pin 2)"]
+    live["meta"] = {"chunker_version": "2"}
+    assert ev.label_mismatch(live) == []
+    assert ev.label_mismatch({"label": "my-local-corpus"}) == []
+
+
 def test_the_cli_defaults_to_dev_and_b2() -> None:
     args = ev.parse_args(["--"])
     assert (args.command, args.baseline, args.heldout, args.limit) == ("run", "B2", False, None)
