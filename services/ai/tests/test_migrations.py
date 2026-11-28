@@ -32,6 +32,8 @@ TABLES = {
     "corpus.corpus_meta",
     "corpus.graph_entities",
     "corpus.graph_edges",
+    "corpus.amendment_events",
+    "corpus.section_versions",
     "ai.answer_traces",
     "ai.citations",
     "ai.verifications",
@@ -291,6 +293,47 @@ def test_deleting_a_document_removes_the_edges_it_provided(conn: Connection) -> 
     assert conn.execute(text("SELECT count(*) FROM corpus.graph_edges")).scalar_one() == 0
 
 
+# ── the temporal data layer (#275, PRD §10) ────────────────────────────────────────────────
+
+_VERSION = text(
+    "INSERT INTO corpus.section_versions (act_code, section_id, text, valid_from, valid_to, "
+    "is_current, source_url) VALUES ('FWA', '3', 'x', :start, :end, :current, 'https://e.test')"
+)
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "current"),
+    [
+        ("2001-01-01", "2000-01-01", False),  # ends before it starts
+        ("2001-01-01", "2005-01-01", True),  # current but closed
+        ("2001-01-01", None, False),  # open but not current
+    ],
+)
+def test_a_section_version_period_must_be_consistent(
+    conn: Connection, start: str, end: str | None, current: bool
+) -> None:
+    with pytest.raises(DBAPIError):
+        conn.execute(_VERSION, {"start": start, "end": end, "current": current})
+
+
+def test_one_current_version_per_section_and_none_is_ever_deleted(conn: Connection) -> None:
+    conn.execute(_VERSION, {"start": "2001-01-01", "end": None, "current": True})
+    with pytest.raises(DBAPIError), conn.begin_nested():
+        conn.execute(_VERSION, {"start": "2005-01-01", "end": None, "current": True})
+    with pytest.raises(DBAPIError, match="never deleted"):
+        conn.execute(text("DELETE FROM corpus.section_versions"))
+
+
+def test_amendment_events_allow_only_the_five_change_types(conn: Connection) -> None:
+    insert = text(
+        "INSERT INTO corpus.amendment_events (act_code, event_key, section_id, change_type, "
+        "amending_act_title, source_url) VALUES ('FWA', :k, '3', :t, 'Fictional Act', 'https://e')"
+    )
+    conn.execute(insert, {"k": "a", "t": "substitute"})
+    with pytest.raises(DBAPIError):
+        conn.execute(insert, {"k": "b", "t": "renumber"})
+
+
 # ── ADR-0002 grants ────────────────────────────────────────────────────────────────────────
 
 
@@ -302,6 +345,7 @@ def test_apps_api_can_read_corpus_but_never_write_it_or_see_ai(engine: Engine) -
             c.execute(text("SELECT count(*) FROM corpus.documents")).scalar_one()
             c.execute(text("SELECT count(*) FROM corpus.graph_edges")).scalar_one()
             c.execute(text("SELECT count(*) FROM corpus.graph_entities")).scalar_one()
+            c.execute(text("SELECT count(*) FROM corpus.section_versions")).scalar_one()
         for sql in (
             "INSERT INTO corpus.corpus_meta (id) VALUES (1)",
             "DELETE FROM corpus.graph_edges",

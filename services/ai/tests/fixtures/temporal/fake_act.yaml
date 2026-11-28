@@ -1,0 +1,62 @@
+# TEST FIXTURE. Everything in this file is invented: the act, its amending acts, the dates, the
+# text and the URLs (.invalid never resolves). It exercises the temporal loader (#275) and is
+# not law. Never copy it into a real curation file.
+act: FWA
+title: Fictional Widgets Act 2001 (TEST FIXTURE)
+source_url: https://example.invalid/fictional-widgets-act-2001
+curated_by: test suite
+verification_status: needs_review
+last_verified_on: 2026-11-29
+sections:
+  "3":
+    heading: Licence to sell widgets (fictional)
+    versions:
+      - valid_from: 2001-07-01
+        text: "3. Licence to sell widgets (fictional). No person shall sell a widget without a licence. [FIXTURE TEXT v1]"
+      - valid_from: 2005-01-01
+        introduced_by: fwa-2005-s3
+        text: "3. Licence to sell widgets (fictional). No person shall sell or hire out a widget without a licence. [FIXTURE TEXT v2]"
+      - valid_from: 2012-03-15
+        introduced_by: fwa-2012-s3
+        verification_status: verified
+        text: "3. Licence to sell widgets (fictional). No person shall sell or hire out a widget without a licence from the Widget Board. [FIXTURE TEXT v3]"
+  "4A":
+    heading: Widget registers (fictional)
+    versions:
+      - valid_from: 2005-01-01
+        valid_to: 2018-06-30
+        introduced_by: fwa-2005-s4a
+        text: "4A. Widget registers (fictional). Every licensee shall keep a register of widgets. [FIXTURE TEXT]"
+  "7": {}  # amended, but no versions curated: "current text only"
+events:
+  - id: fwa-2005-s3
+    section: "3"
+    change: substitute
+    amending_act: Fictional Widgets (Amendment) Act 2005 (TEST FIXTURE)
+    commencement: 2005-01-01
+    source_url: https://example.invalid/fictional-widgets-amendment-act-2005
+    human_confirmed: true
+  - id: fwa-2005-s4a
+    section: "4A"
+    change: insert
+    amending_act: Fictional Widgets (Amendment) Act 2005 (TEST FIXTURE)
+    commencement: 2005-01-01
+    source_url: https://example.invalid/fictional-widgets-amendment-act-2005
+  - id: fwa-2012-s3
+    section: "3"
+    change: amend
+    amending_act: Fictional Widgets (Second Amendment) Act 2012 (TEST FIXTURE)
+    commencement: 2012-03-15
+    source_url: https://example.invalid/fictional-widgets-second-amendment-act-2012
+  - id: fwa-2018-s4a
+    section: "4A"
+    change: repeal
+    amending_act: Fictional Widgets (Repeal) Act 2018 (TEST FIXTURE)
+    commencement: 2018-06-30
+    source_url: https://example.invalid/fictional-widgets-repeal-act-2018
+  - id: fwa-2020-s7
+    section: "7"
+    change: omit
+    amending_act: Fictional Widgets (Miscellaneous) Act 2020 (TEST FIXTURE)
+    needs_confirmation: true
+    source_url: https://example.invalid/fictional-widgets-miscellaneous-act-2020
