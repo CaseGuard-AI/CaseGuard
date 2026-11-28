@@ -56,12 +56,13 @@ class LoadReport:
         )
 
 
-# The shortest exact title wins: the principal act, not a schedule or a reprint.
+# The title matches case-insensitively; among repeats the shortest stored title wins (the
+# principal act, not a reprint), then the id, so the choice is stable across runs.
 _DOCUMENT = text(
     """
     SELECT id FROM corpus.documents
      WHERE kind = 'statute' AND lower(title) = lower(:title)
-     ORDER BY id LIMIT 1
+     ORDER BY length(title), id LIMIT 1
     """
 )
 

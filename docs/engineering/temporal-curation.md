@@ -55,7 +55,8 @@ The loader checks:
 - Versions are listed oldest first, with distinct `valid_from` dates and no overlaps. An explicit `valid_to` that leaves a gap, or closes the last version, needs a `repeal` or `omit` event for that section commencing on that day.
 - Every `introduced_by` names an event in the file for the same section, and the event's commencement equals the version's `valid_from`.
 - Every event names a section listed under `sections`, has a `source_url`, and has a commencement date. Without one it must have `needs_confirmation: true`.
-- Unknown keys, bad dates and unknown statuses are errors. All problems are reported at once, and nothing loads until the file is clean.
+- A dated event on a curated section falls on a version boundary. An amend, substitute or insert commences on some version's `valid_from`. A repeal or omit commences on the `valid_to` of the closed last version, or at a gap. Otherwise `as_of` would serve text the event had already changed as if it were current. There are two exceptions: events dated before the earliest recorded version (outside coverage), and events still flagged `needs_confirmation`.
+- Unknown keys, bad dates (including a date written with a time) and unknown statuses are errors. A file that is not UTF-8 is also an error. All problems are reported at once, and nothing loads until the file is clean.
 
 ## Commands
 

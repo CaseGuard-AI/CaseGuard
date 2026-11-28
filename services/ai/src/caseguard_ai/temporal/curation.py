@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -156,7 +156,9 @@ def _date(where: str, value: Any, problems: list[str], *, required: bool) -> dat
         if required:
             problems.append(f"{where}: required")
         return None
-    if isinstance(value, date):
+    # YAML reads "2005-01-01 10:00" as a datetime, a subclass of date: refuse it, a period is
+    # whole days (and mixing the two breaks sorting).
+    if isinstance(value, date) and not isinstance(value, datetime):
         return value
     problems.append(f"{where}: {value!r} is not a YYYY-MM-DD date")
     return None
@@ -365,6 +367,34 @@ def _versions(
     return versions
 
 
+def _boundary_problems(event: Event, versions: list[Version]) -> list[str]:
+    """A dated event on a curated section must be where its versions change.
+
+    Otherwise ``as_of`` would serve text the event already changed or repealed as current. An
+    amend, substitute or insert commences on some version's ``valid_from``; a repeal or omit on
+    a ``valid_to`` that no version continues from (the closed last version, or a gap). Events
+    before the earliest recorded version are outside coverage and allowed; so is an event still
+    flagged ``needs_confirmation``.
+    """
+    on = event.commencement_date
+    if not versions or on is None or event.needs_confirmation or on < versions[0].valid_from:
+        return []
+    starts = {v.valid_from for v in versions}
+    if event.change_type in ENDING_CHANGES:
+        ends = {v.valid_to for v in versions if v.valid_to is not None} - starts
+        if on not in ends:
+            return [
+                f"event {event.key}: {event.change_type} on {on}, but no version of section "
+                f"{event.section_id} ends that day (close the last version with valid_to: {on})"
+            ]
+    elif on not in starts:
+        return [
+            f"event {event.key}: {event.change_type} on {on}, but no version of section "
+            f"{event.section_id} starts that day (add the version it made)"
+        ]
+    return []
+
+
 def parse(data: Any, source: str) -> Act:
     """Validate one curation document. Raises ``CurationError`` with every problem."""
     problems: list[str] = []
@@ -377,7 +407,7 @@ def parse(data: Any, source: str) -> Act:
     for name, value in (("act", code), ("title", title), ("source_url", url)):
         if value is None:
             problems.append(f"file: {name} is required")
-    status = data.get("verification_status", "unverified")
+    status = data.get("verification_status") or "unverified"
     if status not in STATUSES:
         problems.append(f"file: verification_status {status!r} is not one of {STATUSES}")
     defaults = {
@@ -406,6 +436,8 @@ def parse(data: Any, source: str) -> Act:
     for event in events:
         if event.section_id and event.section_id not in sections:
             problems.append(f"event {event.key}: section {event.section_id} is not under sections")
+        else:
+            problems.extend(_boundary_problems(event, sections.get(event.section_id) or []))
     if problems:
         raise CurationError(source, problems)
     return Act(
@@ -423,6 +455,8 @@ def read(path: Path) -> Act:
     """Read and validate one curation file."""
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise CurationError(path.name, [f"not UTF-8 text: {exc}"]) from exc
     except yaml.YAMLError as exc:
         raise CurationError(path.name, [f"not valid YAML: {exc}"]) from exc
     return parse(data, path.name)

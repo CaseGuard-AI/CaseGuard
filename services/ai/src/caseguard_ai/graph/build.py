@@ -386,15 +386,22 @@ class AmendmentCounts:
     removed: int = 0
 
 
+# amending_document_id has no foreign key (a dump restore truncates the documents), so it can
+# be stale. graph_edges.provenance_doc_id does have one: a stale id becomes NULL here, or it
+# would roll back the whole build. The next temporal:load resolves it again.
 _EVENTS = text(
     """
-    SELECT act_code, section_id, change_type, amending_act_title, amending_document_id,
-           commencement_date, extraction_method, needs_confirmation, human_confirmed,
-           verification_status
-      FROM corpus.amendment_events
-     ORDER BY act_code, event_key
+    SELECT e.act_code, e.section_id, e.change_type, e.amending_act_title,
+           d.id AS amending_document_id, e.commencement_date, e.extraction_method,
+           e.needs_confirmation, e.human_confirmed, e.verification_status
+      FROM corpus.amendment_events e
+      LEFT JOIN corpus.documents d ON d.id = e.amending_document_id
+     ORDER BY e.act_code, e.event_key
     """
 )
+
+# Dropped first so a second sync in the same transaction starts clean.
+_DROP_AMENDMENTS = text("DROP TABLE IF EXISTS graph_build_amendments")
 
 _STAGE_AMENDMENTS = text(
     """
@@ -496,6 +503,7 @@ def sync_amendment_edges(conn: Connection, resolver: Resolver) -> AmendmentCount
         )
     if entities:
         conn.execute(_UPSERT_ENTITY, _entity_params(entities.values()))
+    conn.execute(_DROP_AMENDMENTS)
     conn.execute(_STAGE_AMENDMENTS)
     if staged:
         conn.execute(_STAGE_AMENDMENT, list(staged.values()))

@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +18,7 @@ import yaml
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
-from caseguard_ai.graph.build import build, section_label
+from caseguard_ai.graph.build import build, build_resolver, section_label, sync_amendment_edges
 from caseguard_ai.ingest.load import load as load_corpus
 from caseguard_ai.temporal.cli import main
 from caseguard_ai.temporal.curation import CurationError, parse, read
@@ -360,3 +360,133 @@ def test_amendment_edges_follow_the_events(engine: Engine) -> None:
     assert report.events_removed == 1
     build(engine)
     assert "OMITS" not in {e.type for e in _rows(engine, AMENDMENT_EDGES)}
+
+
+@pytestmark_db
+def test_a_stale_amending_document_id_does_not_break_the_build(engine: Engine) -> None:
+    # After a dump restore or a document delete, amendment_events can name a document that is
+    # gone. graph_edges.provenance_doc_id has a foreign key, so the edge must fall back to NULL.
+    load(engine, [read(FIXTURE)])
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE corpus.amendment_events SET amending_document_id = gen_random_uuid()")
+        )
+    build(engine)
+    edges = _rows(engine, AMENDMENT_EDGES)
+    assert len(edges) == 5 and all(e.provenance_doc_id is None for e in edges)
+
+
+@pytestmark_db
+def test_the_amendment_sync_can_run_twice_in_one_transaction(engine: Engine) -> None:
+    load(engine, [read(FIXTURE)])
+    with engine.begin() as conn:
+        resolver = build_resolver(conn)
+        first = sync_amendment_edges(conn, resolver)
+        second = sync_amendment_edges(conn, resolver)
+    assert first.inserted == 5
+    assert (second.inserted, second.updated, second.removed) == (0, 0, 0)
+
+
+# ── review findings on the curation format (no database) ───────────────────────────────────
+
+_EXTRA = {"amending_act": "Fictional Act (TEST FIXTURE)", "source_url": "https://e.invalid"}
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [
+        # a repeal while the last version stays open: as_of would serve repealed text as current
+        (
+            {
+                "id": "fwa-2020-s3-rep",
+                "section": "3",
+                "change": "repeal",
+                "commencement": date(2020, 1, 1),
+            },
+            "no version of section 3 ends that day",
+        ),
+        # an amendment with no version for it: as_of would serve the pre-amendment text
+        (
+            {
+                "id": "fwa-2015-s3",
+                "section": "3",
+                "change": "amend",
+                "commencement": date(2015, 1, 1),
+            },
+            "no version of section 3 starts that day",
+        ),
+        # an omission on a day a version continues from is not an ending
+        (
+            {
+                "id": "fwa-2012-s3-omit",
+                "section": "3",
+                "change": "omit",
+                "commencement": date(2012, 3, 15),
+            },
+            "no version of section 3 ends that day",
+        ),
+    ],
+)
+def test_a_dated_event_must_fall_on_a_version_boundary(
+    event: dict[str, Any], expected: str
+) -> None:
+    data = fixture_data()
+    data["events"].append({**_EXTRA, **event})
+    assert any(expected in p for p in _problems(data)), _problems(data)
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        # still to be confirmed: allowed, it is flagged
+        {
+            "id": "fwa-2020-s3-rep",
+            "section": "3",
+            "change": "repeal",
+            "commencement": date(2020, 1, 1),
+            "needs_confirmation": True,
+        },
+        # before the recorded history: outside coverage, so it cannot mislead as_of
+        {"id": "fwa-1999-s3", "section": "3", "change": "amend", "commencement": date(1999, 1, 1)},
+        # a section with no versions is not curated
+        {"id": "fwa-2021-s7", "section": "7", "change": "amend", "commencement": date(2021, 1, 1)},
+    ],
+)
+def test_events_off_a_boundary_are_allowed_when_flagged_or_uncovered(
+    event: dict[str, Any],
+) -> None:
+    data = fixture_data()
+    data["events"].append({**_EXTRA, **event})
+    parse(data, "ok.yaml")
+
+
+@pytest.mark.parametrize(
+    "path", ["sections/3/versions/1/valid_from", "events/0/commencement", "last_verified_on"]
+)
+def test_a_date_with_a_time_is_refused_not_crashed_on(path: str) -> None:
+    data = _mutate(path, datetime(2005, 1, 1, 10, 30))
+    assert any("is not a YYYY-MM-DD date" in p for p in _problems(data)), _problems(data)
+
+
+def test_a_time_in_the_yaml_itself_is_refused() -> None:
+    raw = FIXTURE.read_text(encoding="utf-8").replace(
+        "valid_from: 2005-01-01\n        introduced_by: fwa-2005-s3",
+        "valid_from: 2005-01-01 10:30:00\n        introduced_by: fwa-2005-s3",
+    )
+    assert "10:30:00" in raw
+    assert any("is not a YYYY-MM-DD date" in p for p in _problems(yaml.safe_load(raw)))
+
+
+def test_a_null_file_status_means_unverified() -> None:
+    data = _mutate("verification_status", None)
+    data["sections"]["3"]["versions"][2].pop("verification_status")
+    act = parse(data, "ok.yaml")
+    assert act.sections["3"][0].verification_status == "unverified"
+
+
+def test_a_file_that_is_not_utf8_is_a_curation_error(tmp_path: Path) -> None:
+    path = tmp_path / "latin1.yaml"
+    path.write_bytes("act: FWA\ntitle: Caf\xe9\n".encode("latin-1"))
+    with pytest.raises(CurationError, match="not UTF-8"):
+        read(path)
+    assert main(["load", "--check", str(path)]) == 1
