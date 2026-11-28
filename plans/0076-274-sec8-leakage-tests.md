@@ -1,4 +1,4 @@
-> **Status:** In review · **Issue:** [#274](https://github.com/CaseGuard-AI/CaseGuard/issues/274)
+> **Status:** Done · **Issue:** [#274](https://github.com/CaseGuard-AI/CaseGuard/issues/274) · **PR:** [#278](https://github.com/CaseGuard-AI/CaseGuard/pull/278)
 
 # #274: SEC-8 marker leakage tests
 

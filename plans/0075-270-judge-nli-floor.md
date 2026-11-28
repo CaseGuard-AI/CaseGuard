@@ -1,4 +1,4 @@
-> **Status:** In progress · **Issue:** [#270](https://github.com/CaseGuard-AI/CaseGuard/issues/270)
+> **Status:** Done · **Issue:** [#270](https://github.com/CaseGuard-AI/CaseGuard/issues/270) · **PR:** [#273](https://github.com/CaseGuard-AI/CaseGuard/pull/273)
 
 # #270: the LLM judge can't lift a near-zero-NLI citation
 
