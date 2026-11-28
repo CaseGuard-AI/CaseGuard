@@ -255,7 +255,7 @@ def test_an_answer_with_a_checked_citation(ask: Any, engine: Engine) -> None:
         "SELECT verifier_version FROM ai.verifications WHERE citation_id = :c",
         c=citation["id"],
     )
-    assert stored.verifier_version == "m2-support-1"
+    assert stored.verifier_version == "m2-support-2"
     # The claim is checked against the stored span, under the request's allow-list.
     assert ask.support.calls == [(citation["claim"], citation["quote"], ["ollama"])]
 

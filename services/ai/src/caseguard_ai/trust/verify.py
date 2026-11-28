@@ -95,6 +95,8 @@ def verify_citation(
         checks["support_method"] = supported.method
         if supported.score is not None:
             checks["support_score"] = supported.score
+        if supported.judge_verdict is not None:
+            checks["judge_verdict"] = supported.judge_verdict
     return NewCitation(
         id=uuid.uuid4(),
         source_id=passage.document_id,

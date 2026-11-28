@@ -414,3 +414,10 @@ The questions went from the laptop to `POST /ai/v1/research/answer`, through the
   - The QSO question cited art. 39 and head-notes instead of art. 38, so retrieval missed the gold article.
   - The judge passed QSO citations whose NLI support score was 0.005–0.09 as `verified`. Check that against the 20% spot check (PRD §11).
   - A whole multi-clause sentence still gets one marker (plan 0067).
+
+### The judge can't lift a near-zero-NLI citation (#270)
+In the #192 run, the QSO art. 38 question's three citations came back `verified` with `support_method: nli+llm`, though NLI gave them P(entailment) 0.0046, 0.0054 and 0.0911. One cited art. 39. NLI was `uncertain`, so the judge was asked, and its `pass` replaced the NLI result outright.
+- **Rule:** a judge `pass` counts only when P(entailment) ≥ `SUPPORT_LLM_PASS_FLOOR` (default 0.2). Below it, or with no score, support stays `uncertain`, so the citation is `needs_review`. A judge `fail` always stands.
+- **Audit:** `checks.judge_verdict` keeps the judge's own verdict, so the 20% spot check (PRD §11) can compare it with the final one. The verifier version is now `m2-support-2`.
+- **Calibration:** 0.2 is a TBD-13 default. Check it against the judge spot check when the eval harness runs.
+- **Not fixed here:** retrieval returned art. 39 instead of art. 38. That is a retrieval miss, not a trust-layer one.

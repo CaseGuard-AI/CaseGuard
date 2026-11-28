@@ -62,4 +62,4 @@ def get_support_checker() -> SupportChecker:
         device=s.embedding_device or None,
     )
     judge = LlmSupportChecker(get_gateway()) if s.support_llm_fallback else None
-    return FallbackSupportChecker(nli, judge)
+    return FallbackSupportChecker(nli, judge, llm_pass_floor=s.support_llm_pass_floor)
