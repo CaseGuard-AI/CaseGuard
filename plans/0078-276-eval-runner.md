@@ -19,6 +19,15 @@ PRD §11 defines the baselines (B0 LLM only, B1 dense only, B2 hybrid + RRF + re
 - **Recorded per run** (FR-EVAL-4): the generation, judge, embedding, reranker and support model ids and revisions, temperature, max_tokens, thresholds, the prompt versions, `VERIFIER_VERSION`, retrieval k's, the corpus label plus the live `corpus_meta`, counts and Alembic revision, the git commit and dirty flag, and the test-set file's sha256 with a frozen match. `ragas: null`.
 - **No traces are written.** The runner calls `generate` and `verify_markers` on a read-only connection rather than `answer_question`, so an eval sweep doesn't fill `ai.answer_traces`. The run file keeps the trace's shape (list sizes, models, statuses).
 - `eval/runs/` is git-ignored. Usage is in `eval/README.md`.
+- **Review fixes (PR #279):**
+  - The corpus pin is chunker version plus document and chunk counts. The schema head isn't compared, because 0004 is on staging.
+  - `--heldout` is refused without `FROZEN.sha256`.
+  - An unreadable corpus is recorded as a `label_mismatch`.
+  - B0 prose lists (`302/34`, `34 and 302`, `read with`) give one citation per number.
+  - FAIL messages go to stderr and list run files already written.
+  - `--limit` must be at least 1.
+  - Run files are named to the microsecond, opened exclusively, and given a `-N` suffix on a clash.
+  - `compare` reports a missing file without a traceback.
 
 ## Tests
 `services/ai/tests/test_eval_run.py`:

@@ -58,9 +58,12 @@ RUNS = TESTSET_ROOT.parent / "runs"
 REPO = TESTSET_ROOT.parents[1]
 # The corpus the test set was frozen against (eval/testset/README.md, "Freezing").
 CORPUS_LABEL = "eval-frozen-2"
-# What each pinned corpus must look like, so a run can't claim a label the database doesn't hold.
+# What each pinned corpus holds, so a run can't claim a label the database doesn't hold. Only
+# properties of the corpus itself: the AI schema head moves on after a dump (0004 came after
+# eval-frozen-2 was made at 0003), so it is recorded but never compared.
 CORPUS_PINS: dict[str, dict[str, str]] = {
-    "eval-frozen-2": {"chunker_version": "2", "alembic_revision": "0003"},
+    # dumps/2026-11-28-4 (docs/engineering/session-handoff.md)
+    "eval-frozen-2": {"chunker_version": "2", "documents": "56658", "chunks": "60769"},
 }
 RUN_FORMAT = 1
 
@@ -117,7 +120,16 @@ _ACT_ALIASES: dict[str, tuple[str, ...]] = {
 }
 _ACT = "|".join(f"(?P<{code}>{'|'.join(alts)})" for code, alts in _ACT_ALIASES.items())
 _KW = r"(?:sections?|ss?\.|u/s\.?|art(?:icle)?s?\.?)"
-_NUM = r"(?P<num>\d{1,4}(?:-?[A-Z](?![a-z]))?)(?:\s*\(\s*\w{1,4}\s*\))*"
+_ONE = r"\d{1,4}(?:-?[A-Z](?![a-z]))?"  # 302, 22-A, 489F
+_SUB = r"(?:\s*\(\s*\w{1,4}\s*\))*"  # (1)(a): a sub-section, not a section of its own
+# "302/34", "34 and 302", "302, 34", "302 read with s. 34": one act, several sections.
+# A repeated keyword only after "read with": "s. 5, and section 3 of <another act>" is two.
+_JOIN = (
+    r"\s*(?:,\s*(?:and\s+)?|/|&|and\b|(?:read\s+with|r/w)\s*(?:(?:sections?|ss?\.|u/s\.?)\s*)?)\s*"
+)
+_ONE_RE = re.compile(_ONE, re.I)
+_SUB_RE = re.compile(r"\(\s*\w{1,4}\s*\)")  # one "(1)" group
+_NUM = rf"(?P<num>{_ONE}{_SUB}(?:{_JOIN}{_ONE}{_SUB})*)"
 _YEAR = r"(?:,?\s*\d{4})?"
 # "section 302 of the Pakistan Penal Code", "s. 497 Cr.P.C.", "Article 117 of the QSO" …
 _NUM_FIRST = re.compile(
@@ -128,23 +140,25 @@ _ACT_FIRST = re.compile(rf"(?<![A-Za-z])(?:{_ACT}){_YEAR}\s*,?\s*\(?{_KW}\s*{_NU
 
 
 def mentioned_sections(text: str | None) -> list[tuple[str, str]]:
-    """The (act code, section key) pairs a prose answer names, in order, each once."""
+    """The (act code, section key) pairs a prose answer names, in order, each once. A list
+    ("sections 302/34 PPC", "section 34 and 302 of the PPC") gives one pair per number."""
     if not text:
         return []
-    found: dict[tuple[int, int], tuple[str, str]] = {}
+    found: dict[tuple[int, int], list[tuple[str, str]]] = {}
 
-    def pair(m: re.Match[str]) -> tuple[str, str]:
+    def pairs(m: re.Match[str]) -> list[tuple[str, str]]:
         code = next(c for c in _ACT_ALIASES if m.group(c))
-        return code, section_key(m.group("num")) or ""
+        numbers = _ONE_RE.findall(_SUB_RE.sub(" ", m.group("num")))
+        return [(code, section_key(n) or "") for n in numbers]
 
     for m in _NUM_FIRST.finditer(text):
-        found[m.span()] = pair(m)
+        found[m.span()] = pairs(m)
     # "s. 22-A CrPC. Section 10 of the Contract Act": the act-first reading ("CrPC … Section
     # 10") overlaps a number-first one, which wins.
     for m in _ACT_FIRST.finditer(text):
         if not any(m.start() < end and start < m.end() for start, end in found):
-            found[m.span()] = pair(m)
-    ordered = (found[span] for span in sorted(found))
+            found[m.span()] = pairs(m)
+    ordered = (p for span in sorted(found) for p in found[span])
     return list(dict.fromkeys(ordered))
 
 
@@ -411,9 +425,23 @@ def testset_state(path: Path, split: str) -> dict[str, Any]:
     frozen = path.parent / FROZEN
     digest = sha256(path)
     out: dict[str, Any] = {"split": split, "file": path.name, "sha256": digest}
-    if split == "heldout" and frozen.exists():
-        out["matches_frozen"] = frozen.read_text(encoding="utf-8").split()[0] == digest
+    if split == "heldout":
+        # None: no FROZEN.sha256, so nothing proves the held-out file is the frozen one.
+        out["matches_frozen"] = (
+            frozen.read_text(encoding="utf-8").split()[0] == digest if frozen.exists() else None
+        )
     return out
+
+
+def heldout_refusal(testset: dict[str, Any]) -> str | None:
+    """Why a held-out run must not start, or None. Only a file matching FROZEN.sha256 runs."""
+    if testset["split"] != "heldout":
+        return None
+    if testset.get("matches_frozen") is None:
+        return f"{FROZEN} is missing, so the held-out set can't be checked: restore it first"
+    if testset["matches_frozen"] is False:
+        return f"heldout.jsonl no longer matches {FROZEN}"
+    return None
 
 
 def corpus_state(engine: Any, label: str) -> dict[str, Any]:
@@ -431,6 +459,8 @@ def corpus_state(engine: Any, label: str) -> dict[str, Any]:
             revision = conn.execute(text("SELECT version_num FROM ai.alembic_version")).first()
     except Exception as exc:  # the file still records the label; the run decides if it can go on
         out["unavailable"] = type(exc).__name__
+        # Nothing was checked, so the run can't pass for a measured one.
+        out["label_mismatch"] = [f"corpus unavailable: {type(exc).__name__}: {exc}"[:300]]
         return out
     if meta is not None:
         out["meta"] = {
@@ -442,11 +472,13 @@ def corpus_state(engine: Any, label: str) -> dict[str, Any]:
 
 
 def label_mismatch(corpus: dict[str, Any]) -> list[str]:
-    """How the live corpus differs from its label's pin; empty when it matches or is unpinned."""
+    """How the live corpus differs from its label's pin; empty when it matches or is unpinned.
+    The Alembic revision is not compared: migrations after the dump don't change the corpus."""
     pin = CORPUS_PINS.get(corpus["label"], {})
     live = {
         "chunker_version": str((corpus.get("meta") or {}).get("chunker_version")),
-        "alembic_revision": str(corpus.get("alembic_revision")),
+        "documents": str(corpus.get("documents")),
+        "chunks": str(corpus.get("chunks")),
     }
     return [f"{k}={live[k]} (pin {v})" for k, v in pin.items() if live[k] != v]
 
@@ -509,16 +541,26 @@ def configuration(
     }
 
 
-def run_file_name(started: datetime, baseline: str) -> str:
-    return f"{started.strftime('%Y%m%dT%H%M%SZ')}-{baseline}.json"
+def run_file_name(started: datetime, baseline: str, n: int = 1) -> str:
+    """``20261129T100000.123456Z-B2.json``; ``-2``, ``-3`` … if that name is taken."""
+    suffix = f"-{n}" if n > 1 else ""
+    return f"{started.strftime('%Y%m%dT%H%M%S.%fZ')}-{baseline}{suffix}.json"
 
 
 def write_run(out_dir: Path, run: dict[str, Any]) -> Path:
+    """Write the run to a new file. An existing run file is never overwritten."""
     out_dir.mkdir(parents=True, exist_ok=True)
     started = datetime.fromisoformat(run["started_at"])
-    path = out_dir / run_file_name(started, run["config"]["baseline"])
-    path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return path
+    body = json.dumps(run, ensure_ascii=False, indent=2) + "\n"
+    n = 1
+    while True:
+        path = out_dir / run_file_name(started, run["config"]["baseline"], n)
+        try:
+            with path.open("x", encoding="utf-8", newline="\n") as f:
+                f.write(body)
+            return path
+        except FileExistsError:
+            n += 1
 
 
 def build_run(
@@ -606,6 +648,16 @@ def load_rows(heldout: bool, root: Path = TESTSET_ROOT) -> tuple[Path, list[dict
     return path, rows
 
 
+def _positive(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {value}") from None
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
+
+
 def _providers(value: str) -> list[str]:
     ids = [v.strip() for v in value.split(",") if v.strip()]
     if not ids:
@@ -648,24 +700,41 @@ def _progress(scored: dict[str, Any]) -> None:
     )
 
 
-def cmd_run(args: argparse.Namespace) -> int:
+def _fail(message: str, written: Sequence[Path]) -> int:
+    """A run that stops: the reason, and which run files earlier baselines already wrote."""
+    print(f"FAIL  {message}", file=sys.stderr)
+    if written:
+        print("already written before the failure:", file=sys.stderr)
+        for path in written:
+            print(f"  {path}", file=sys.stderr)
+    return 2
+
+
+def cmd_run(
+    args: argparse.Namespace,
+    *,
+    build: Callable[[PipelineConfig, list[str] | None], tuple[Pipeline, Any]] | None = None,
+    root: Path = TESTSET_ROOT,
+) -> int:
     from sqlalchemy.exc import OperationalError
 
     from caseguard_ai.gateway.client import GatewayError, NoProviderError
     from caseguard_ai.retrieval.guard import CorpusNotReady, EmbeddingMismatch
 
-    path, rows = load_rows(args.heldout)
+    build = build or _build_pipeline
+    path, rows = load_rows(args.heldout, root)
     if args.limit is not None:
         rows = rows[: args.limit]
     testset = testset_state(path, "heldout" if args.heldout else "dev")
-    if testset.get("matches_frozen") is False:
-        print("FAIL  heldout.jsonl no longer matches FROZEN.sha256", file=sys.stderr)
-        return 2
+    refusal = heldout_refusal(testset)
+    if refusal:
+        return _fail(refusal, [])
     names = list(BASELINES) if args.baseline == "all" else [args.baseline]
     code = git_state()
+    written: list[Path] = []
     for name in names:
         config = BASELINES[name]
-        pipeline, settings = _build_pipeline(config, args.providers)
+        pipeline, settings = build(config, args.providers)
         corpus = corpus_state(pipeline.engine, args.corpus_label)
         if corpus.get("label_mismatch"):
             print(
@@ -680,14 +749,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         try:
             scores = run_rows(rows, pipeline, errors=(GatewayError,), progress=_progress)
         except NoProviderError as exc:
-            print(f"FAIL  no generation provider: {exc}. Set LLM_GENERATION_* in .env.")
-            return 2
+            return _fail(
+                f"{name}: no generation provider: {exc}. Set LLM_GENERATION_* in .env.", written
+            )
         except (CorpusNotReady, EmbeddingMismatch) as exc:
-            print(f"FAIL  the corpus is not ready ({type(exc).__name__}): {exc}")
-            return 2
+            return _fail(f"{name}: the corpus is not ready ({type(exc).__name__}): {exc}", written)
         except OperationalError:
-            print("FAIL  the database is unavailable: run pnpm db:up.")
-            return 2
+            return _fail(f"{name}: the database is unavailable: run pnpm db:up.", written)
         finally:
             pipeline.gateway.close()
         run = build_run(
@@ -702,6 +770,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             scores=scores,
         )
         out = write_run(Path(args.out), run)
+        written.append(out)
         print(compare([run], [out.name]))
         print(f"wrote {out}")
     return 0
@@ -710,12 +779,21 @@ def cmd_run(args: argparse.Namespace) -> int:
 def cmd_compare(args: argparse.Namespace) -> int:
     # `pnpm eval:run` runs from services/ai, so a path is also tried from the repo root.
     paths = [Path(p) if Path(p).exists() else REPO / p for p in args.runs]
+    missing = [p for p, resolved in zip(args.runs, paths, strict=True) if not resolved.is_file()]
+    if missing:
+        for p in missing:
+            print(f"no such run file: {p}", file=sys.stderr)
+        return 1
     if not paths:
         paths = sorted(Path(args.out).glob("*.json"))
     if not paths:
-        print("no run files to compare")
+        print("no run files to compare", file=sys.stderr)
         return 1
-    runs = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+    try:
+        runs = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+    except (OSError, ValueError) as exc:
+        print(f"not a run file: {exc}", file=sys.stderr)
+        return 1
     print(compare(runs, [p.name for p in paths]))
     return 0
 
@@ -729,7 +807,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         parser.add_argument("runs", nargs="*", help="run files (default: every one in --out)")
         return parser.parse_args(argv)
     parser.add_argument("--baseline", choices=[*BASELINES, "all"], default="B2")
-    parser.add_argument("--limit", type=int, default=None, help="only the first N questions")
+    parser.add_argument(
+        "--limit", type=_positive, default=None, help="only the first N questions (N >= 1)"
+    )
     parser.add_argument(
         "--heldout",
         action="store_true",

@@ -417,7 +417,7 @@ def _run(baseline: str, tmp_path: Path) -> dict[str, Any]:
 
 def test_the_run_file_records_its_configuration(tmp_path: Path) -> None:
     out = ev.write_run(tmp_path / "runs", _run("B2", tmp_path))
-    assert out.name == "20261129T100000Z-B2.json"
+    assert out.name == "20261129T100000.000000Z-B2.json"
     run = json.loads(out.read_text(encoding="utf-8"))
     assert set(run) == {
         "format",
@@ -463,12 +463,141 @@ def test_compare_prints_one_row_per_run(tmp_path: Path) -> None:
     assert "the runs differ in commits" in table
 
 
+FROZEN_2 = {
+    "label": "eval-frozen-2",
+    "meta": {"chunker_version": "2"},
+    "documents": 56658,
+    "chunks": 60769,
+    "alembic_revision": "0003",
+}
+
+
 def test_a_corpus_that_is_not_its_pin_is_reported() -> None:
-    live = {"label": "eval-frozen-2", "meta": {"chunker_version": "1"}, "alembic_revision": "0003"}
-    assert ev.label_mismatch(live) == ["chunker_version=1 (pin 2)"]
-    live["meta"] = {"chunker_version": "2"}
-    assert ev.label_mismatch(live) == []
+    assert ev.label_mismatch(FROZEN_2) == []
+    # The local dev corpus at the time of #276: chunker v1, re-chunked to other counts.
+    live = FROZEN_2 | {"meta": {"chunker_version": "1"}, "chunks": 60062}
+    assert ev.label_mismatch(live) == ["chunker_version=1 (pin 2)", "chunks=60062 (pin 60769)"]
     assert ev.label_mismatch({"label": "my-local-corpus"}) == []
+
+
+def test_a_later_schema_migration_is_not_a_corpus_mismatch() -> None:
+    # eval-frozen-2 was dumped at 0003; restoring it on staging (0004+) is still that corpus.
+    for head in ("0004", "0009"):
+        assert ev.label_mismatch(FROZEN_2 | {"alembic_revision": head}) == []
+
+
+def test_an_unreadable_corpus_is_a_mismatch() -> None:
+    state = ev.corpus_state(NoEngine(), "eval-frozen-2")
+    assert state["unavailable"] == "AssertionError"
+    (reason,) = state["label_mismatch"]
+    assert reason.startswith("corpus unavailable: AssertionError")
+
+
+def test_prose_lists_give_one_citation_per_section() -> None:
+    assert ev.mentioned_sections("He was charged under sections 302/34 PPC.") == [
+        ("PPC", "302"),
+        ("PPC", "34"),
+    ]
+    assert ev.mentioned_sections("See section 34 and 302 of the PPC.") == [
+        ("PPC", "34"),
+        ("PPC", "302"),
+    ]
+    assert ev.mentioned_sections("Sections 496, 497 and 498 Cr.P.C. govern bail.") == [
+        ("CrPC", "496"),
+        ("CrPC", "497"),
+        ("CrPC", "498"),
+    ]
+    assert ev.mentioned_sections("s. 302(b) read with s. 34 PPC") == [
+        ("PPC", "302"),
+        ("PPC", "34"),
+    ]
+    # A new keyword after "and" starts another citation, which may name another act.
+    text_ = (
+        "the Limitation Act, 1908, section 5, and section 3 of the Professions Tax Limitation Act"
+    )
+    assert ev.mentioned_sections(text_) == [("LA", "5"), ("PTLA", "3")]
+
+
+def test_run_files_never_overwrite_each_other(tmp_path: Path) -> None:
+    run = _run("B2", tmp_path)
+    first = ev.write_run(tmp_path / "runs", run)
+    second = ev.write_run(tmp_path / "runs", run)  # the same start time, to the microsecond
+    assert first != second and second.name == "20261129T100000.000000Z-B2-2.json"
+    assert json.loads(first.read_text(encoding="utf-8")) == run
+
+
+def test_compare_names_a_missing_run_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert ev.main(["compare", str(tmp_path / "nope.json")]) == 1
+    assert "no such run file:" in capsys.readouterr().err
+
+
+def test_the_limit_must_be_at_least_one(capsys: pytest.CaptureFixture[str]) -> None:
+    for bad in ("0", "-2", "three"):
+        with pytest.raises(SystemExit):
+            ev.parse_args(["--limit", bad])
+    assert "--limit" in capsys.readouterr().err
+
+
+def _testset(tmp_path: Path, *, frozen: str | None) -> Path:
+    root = tmp_path / "testset"
+    root.mkdir()
+    for split, row in (("dev", ROW_302), ("heldout", ROW_302)):
+        (root / f"{split}.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    if frozen is not None:
+        (root / "FROZEN.sha256").write_text(f"{frozen}  heldout.jsonl\n", encoding="utf-8")
+    return root
+
+
+def _never_build(*_: Any) -> Any:
+    raise AssertionError("a refused run must not build a pipeline")
+
+
+@pytest.mark.parametrize("frozen", [None, "0" * 64])
+def test_heldout_without_a_matching_freeze_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], frozen: str | None
+) -> None:
+    root = _testset(tmp_path, frozen=frozen)
+    args = ev.parse_args(["--heldout", "--out", str(tmp_path / "runs")])
+    assert ev.cmd_run(args, build=_never_build, root=root) == 2
+    err = capsys.readouterr().err
+    assert "FAIL" in err and ("missing" in err if frozen is None else "no longer matches" in err)
+    assert not (tmp_path / "runs").exists()
+
+
+def test_a_failing_baseline_reports_on_stderr_what_was_already_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from caseguard_ai.gateway.client import NoProviderError
+
+    class NoProvider(FakeGateway):
+        def provider_for(
+            self, role: str, allowed: list[str] | None, override: Any = None
+        ) -> object:
+            raise NoProviderError(role)  # type: ignore[arg-type]
+
+    def build(config: PipelineConfig, providers: list[str] | None) -> tuple[Any, Any]:
+        gateway = (
+            FakeGateway(lambda _m: "ANSWER:\nSection 302 of the Pakistan Penal Code.")
+            if config.retrieval == "none"
+            else NoProvider(lambda _m: "")
+        )
+        p = ev.Pipeline(
+            NoEngine(), gateway, FakeEmbedder(), FakeReranker(), StubSupportChecker(), config
+        )
+        return p, FakeSettings()
+
+    root = _testset(tmp_path, frozen=None)
+    args = ev.parse_args(["--baseline", "all", "--out", str(tmp_path / "runs")])
+    assert ev.cmd_run(args, build=build, root=root) == 2
+    out, err = capsys.readouterr()
+    (b0,) = (tmp_path / "runs").glob("*-B0.json")
+    assert "FAIL" not in out
+    assert "FAIL  B1: no generation provider" in err
+    assert "already written before the failure:" in err and str(b0) in err
+    # The B0 file says its corpus wasn't checked, so it can't pass for a measured run.
+    assert json.loads(b0.read_text(encoding="utf-8"))["corpus"]["label_mismatch"]
 
 
 def test_the_cli_defaults_to_dev_and_b2() -> None:
