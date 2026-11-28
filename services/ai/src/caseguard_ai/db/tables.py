@@ -261,6 +261,89 @@ graph_edges = Table(
     schema="corpus",
 )
 
+# The temporal data layer (#275, PRD §10 option (b), FR-TEMP-1..6), loaded from the curation
+# YAML by caseguard_ai.temporal (docs/engineering/temporal-curation.md). Not part of a corpus dump: the YAML
+# in git is the source, so reload it after a restore. No foreign keys into corpus.documents for
+# the same reason as graph_entities.ref_id: a dump restore truncates the documents.
+CHANGE_TYPES = ("amend", "substitute", "insert", "omit", "repeal")
+
+# One row per change an amending act made to one section (FR-TEMP-2). ``event_key`` is the
+# curator's stable id for the event, unique within the act, so a reload is an upsert.
+amendment_events = Table(
+    "amendment_events",
+    metadata,
+    _id(),
+    Column("act_code", Text, nullable=False),  # "PPC", "CrPC": the amended (principal) act
+    Column("event_key", Text, nullable=False),
+    Column("section_id", Text, nullable=False),  # the corpus.chunks.section_id scheme
+    Column("change_type", Text, nullable=False),
+    Column("amending_act_title", Text, nullable=False),
+    Column("amending_document_id", UUID(as_uuid=True)),  # the amending act in corpus, if loaded
+    Column("commencement_date", Date),  # NULL: not known yet, so needs_confirmation
+    Column("source_url", Text, nullable=False),  # NFR-1: where the amending act is published
+    Column("extraction_method", Text, nullable=False, server_default=text("'human'")),
+    Column("needs_confirmation", Boolean, nullable=False, server_default=text("false")),
+    Column("human_confirmed", Boolean, nullable=False, server_default=text("false")),
+    Column("verification_status", Text, nullable=False, server_default=text("'unverified'")),
+    Column("last_verified_on", Date),
+    Column("provenance", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    _now(),
+    Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(_in("change_type", CHANGE_TYPES), name="amendment_events_change_type_check"),
+    CheckConstraint(
+        _in("extraction_method", EXTRACTION_METHODS),
+        name="amendment_events_extraction_method_check",
+    ),
+    CheckConstraint(
+        _in("verification_status", STATUSES), name="amendment_events_verification_status_check"
+    ),
+    UniqueConstraint("act_code", "event_key", name="amendment_events_act_event_key"),
+    Index("amendment_events_section_idx", "act_code", "section_id"),
+    schema="corpus",
+)
+
+# The full text of every curated version of a section (FR-TEMP-1, FR-TEMP-3). The period is
+# half-open, [valid_from, valid_to): valid_to is the day the next version (or the repeal) took
+# effect, NULL while the version is in force. A trigger refuses DELETE, so superseded versions
+# stay; the loader keeps periods ordered and non-overlapping.
+section_versions = Table(
+    "section_versions",
+    metadata,
+    _id(),
+    Column("act_code", Text, nullable=False),
+    Column("section_id", Text, nullable=False),
+    Column("heading", Text),
+    Column("text", Text, nullable=False),
+    Column("valid_from", Date, nullable=False),
+    Column("valid_to", Date),
+    Column("recorded_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
+    Column("is_current", Boolean, nullable=False),
+    Column("introduced_by", Text),  # the amendment_events.event_key that made this version
+    Column("verification_status", Text, nullable=False, server_default=text("'unverified'")),
+    Column("last_verified_on", Date),
+    Column("source_url", Text, nullable=False),
+    Column("source_document_id", UUID(as_uuid=True)),
+    Column("provenance", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    _now(),
+    Column("updated_at", TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "valid_to IS NULL OR valid_to > valid_from", name="section_versions_period_check"
+    ),
+    CheckConstraint("is_current = (valid_to IS NULL)", name="section_versions_current_check"),
+    CheckConstraint(
+        _in("verification_status", STATUSES), name="section_versions_verification_status_check"
+    ),
+    UniqueConstraint("act_code", "section_id", "valid_from", name="section_versions_identity_key"),
+    Index(
+        "section_versions_one_current_idx",
+        "act_code",
+        "section_id",
+        unique=True,
+        postgresql_where=text("is_current"),
+    ),
+    schema="corpus",
+)
+
 # ── ai ──────────────────────────────────────────────────────────────────────────────────────
 
 # What retrieval saw for one question (FR-RES-2): both ranked lists before fusion, and after.
