@@ -13,6 +13,8 @@
 - The sparse query ORs the question's words, so a natural question ("What is the punishment
   under s. 302 PPC?") matches passages that contain only some of them; ``ts_rank_cd`` ranks
   those with more matches higher.
+- **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
+  ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Final, Literal
 
 from sqlalchemy import Connection, text
 
@@ -35,6 +37,10 @@ DENSE_K = 50
 SPARSE_K = 50
 FUSED_K = 20
 FINAL_K = 8
+
+RetrievalMode = Literal["dense", "hybrid"]
+DENSE: Final = "dense"
+HYBRID: Final = "hybrid"
 
 CORPUS = "corpus"
 CASE = "case"
@@ -277,22 +283,41 @@ def retrieve(
     final_k: int = FINAL_K,
     law_as_of: date | None = None,
     kinds: Sequence[str] | None = None,
+    mode: RetrievalMode = HYBRID,
+    rerank: bool = True,
 ) -> Retrieval:
     """The best ``final_k`` passages for ``question`` within ``scope``, best first. With
     ``law_as_of``, judgments decided after that date are left out (FR-RES-11). With ``kinds``,
-    only corpus documents of those kinds are searched (precedent search, #210)."""
+    only corpus documents of those kinds are searched (precedent search, #210).
+
+    ``mode`` and ``rerank`` exist for the evaluation baselines (PRD §11, #276); the defaults
+    are the production pipeline. ``mode="dense"`` runs no sparse search and no fusion: the
+    dense list is the candidate list. ``rerank=False`` keeps the candidates in their ranked
+    order instead of scoring them with the cross-encoder."""
     check_corpus(conn, embedder)
     (query_vector,) = embedder.embed([question])
     dense = dense_search(conn, query_vector, scope, dense_k, law_as_of, kinds)
-    sparse = sparse_search(conn, question, scope, sparse_k, law_as_of, kinds)
-    fused = fuse([[key for key, _ in dense], [key for key, _ in sparse]], k=RRF_K)[:fused_k]
-    candidates = _passages(conn, [key for key, _ in fused], scope)
-    # A fused key with no passage could only be a case chunk outside the scope; it is dropped.
-    keys = [key for key, _ in fused if key in candidates]
-    scores = reranker.score(question, [candidates[key].text for key in keys])
-    reranked = sorted(zip(keys, scores, strict=True), key=lambda pair: -pair[1])[:final_k]
+    sparse: list[tuple[Key, float]] = []
+    fused: list[tuple[Key, float]] = []
+    if mode == DENSE:
+        ranked = dense[:fused_k] if rerank else dense
+    else:
+        sparse = sparse_search(conn, question, scope, sparse_k, law_as_of, kinds)
+        fused = fuse([[key for key, _ in dense], [key for key, _ in sparse]], k=RRF_K)[:fused_k]
+        ranked = fused
+    candidates = _passages(conn, [key for key, _ in ranked], scope)
+    # A ranked key with no passage could only be a case chunk outside the scope; it is dropped.
+    keys = [key for key, _ in ranked if key in candidates]
+    reranked: list[tuple[Key, float]] = []
+    if rerank:
+        scores = reranker.score(question, [candidates[key].text for key in keys])
+        reranked = sorted(zip(keys, scores, strict=True), key=lambda pair: -pair[1])[:final_k]
+        chosen = reranked
+    else:
+        # No cross-encoder, so no rerank score: the passages keep their ranked order.
+        chosen = [(key, 0.0) for key in keys[:final_k]]
     passages = [
-        Passage(**{**candidates[key].__dict__, "rerank_score": score}) for key, score in reranked
+        Passage(**{**candidates[key].__dict__, "rerank_score": score}) for key, score in chosen
     ]
     return Retrieval(
         passages=passages,

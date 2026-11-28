@@ -48,6 +48,8 @@ corpus.dump
 *.gguf
 *.safetensors
 /eval-runs/
+# pnpm eval:run output (#276): local run files; see eval/README.md
+/eval/runs/
 
 # ── Tooling output ──
 .playwright-mcp/

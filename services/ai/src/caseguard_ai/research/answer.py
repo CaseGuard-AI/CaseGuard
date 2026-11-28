@@ -21,7 +21,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Engine
 
@@ -30,6 +30,7 @@ from caseguard_ai.gateway.providers import ProviderConfig
 from caseguard_ai.ingest.embedder import Embedder
 from caseguard_ai.research import store
 from caseguard_ai.research.parse import Reply, parse_reply
+from caseguard_ai.research.prompts import answer_b0_v1 as b0_prompt
 from caseguard_ai.research.prompts import answer_v1 as prompt
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval, Scope, retrieve
 from caseguard_ai.retrieval.reranker import Reranker
@@ -88,7 +89,56 @@ def _messages(q: Question, passages: list[Passage], language: str) -> list[dict[
     return messages
 
 
-def answer_question(
+RetrievalSetting = Literal["none", "dense", "hybrid"]
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    """Which parts of the pipeline run (PRD §11 baselines, #276). The default is production.
+
+    - ``retrieval``: ``hybrid`` (dense + sparse + RRF), ``dense`` (dense only, no fusion), or
+      ``none`` (B0: no passages; the model answers from its own knowledge with prompt
+      ``answer-b0-v1``, so its reply has no ``[[p:N]]`` markers and nothing can be verified).
+    - ``rerank``: the cross-encoder over the candidates. Ignored when ``retrieval`` is ``none``.
+    """
+
+    retrieval: RetrievalSetting = "hybrid"
+    rerank: bool = True
+
+    @property
+    def label(self) -> str:
+        reranked = self.rerank and self.retrieval != "none"
+        return self.retrieval + ("+rerank" if reranked else "")
+
+
+DEFAULT_PIPELINE = PipelineConfig()
+
+
+@dataclass
+class Generated:
+    """What retrieval and generation produced, before any check or write."""
+
+    found: Retrieval
+    reply: Reply
+    raw: str | None  # the model's reply as sent; None when the model was not called
+    provider: str | None
+    models: dict[str, Any]
+    language: str
+
+    @property
+    def numbered(self) -> dict[int, Passage]:
+        return {i: p for i, p in enumerate(self.found.passages, start=1)}
+
+
+def _b0_messages(q: Question, language: str) -> list[dict[str, str]]:
+    messages = [{"role": "system", "content": b0_prompt.SYSTEM}]
+    for role, content in q.history[-HISTORY_TURNS:]:
+        messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": b0_prompt.user_message(q.question, language)})
+    return messages
+
+
+def generate(
     engine: Engine,
     q: Question,
     *,
@@ -96,28 +146,62 @@ def answer_question(
     embedder: Embedder,
     reranker: Reranker,
     support_checker: SupportChecker,
-    stale_days: int | None = None,  # FR-TRUST-6 review window; None = never flag "stale"
-) -> dict[str, Any]:
-    started = time.perf_counter()
+    config: PipelineConfig = DEFAULT_PIPELINE,
+) -> Generated:
+    """Retrieve (as ``config`` says), prompt and parse. Fails closed before any work. Reads
+    the database only; ``answer_question`` checks and stores what this returns."""
     language = q.language or "en"
-    # Fail closed before any work.
     gateway.provider_for("generation", q.allowed_providers, q.generation_override)
 
+    if config.retrieval == "none":
+        models: dict[str, Any] = {
+            "prompt": b0_prompt.VERSION,
+            "verifier": VERIFIER_VERSION,
+            "pipeline": config.label,
+        }
+        result = gateway.chat(
+            "generation",
+            _b0_messages(q, language),
+            q.allowed_providers,
+            override=q.generation_override,
+        )
+        models["generation"] = result.model
+        return Generated(
+            Retrieval(passages=[]),
+            parse_reply(result.text),
+            result.text,
+            result.provider_id,
+            models,
+            language,
+        )
+
     with engine.connect() as conn:
-        found: Retrieval = retrieve(
-            conn, q.question, q.scope, embedder, reranker, law_as_of=q.law_as_of
+        found = retrieve(
+            conn,
+            q.question,
+            q.scope,
+            embedder,
+            reranker,
+            law_as_of=q.law_as_of,
+            mode=config.retrieval,
+            rerank=config.rerank,
         )
     passages = found.passages
-    models: dict[str, Any] = {
+    models = {
         "embedding": f"{embedder.model_id}@{embedder.revision}",
         "reranker": reranker.model_id,
         "prompt": prompt.VERSION,
         "verifier": VERIFIER_VERSION,
         "support": support_checker.model_id,
     }
+    if config != DEFAULT_PIPELINE:  # production traces keep their exact shape
+        models["pipeline"] = config.label
+        if not config.rerank:
+            models.pop("reranker")
 
     reply = Reply(answerable=False)
     provider: str | None = None
+    raw: str | None = None
     if passages:
         result = gateway.chat(
             "generation",
@@ -127,10 +211,37 @@ def answer_question(
         )
         provider = result.provider_id
         models["generation"] = result.model
+        raw = result.text
         reply = parse_reply(result.text)
+    return Generated(found, reply, raw, provider, models, language)
+
+
+def answer_question(
+    engine: Engine,
+    q: Question,
+    *,
+    gateway: ModelGateway,
+    embedder: Embedder,
+    reranker: Reranker,
+    support_checker: SupportChecker,
+    stale_days: int | None = None,  # FR-TRUST-6 review window; None = never flag "stale"
+    config: PipelineConfig = DEFAULT_PIPELINE,
+) -> dict[str, Any]:
+    started = time.perf_counter()
+    g = generate(
+        engine,
+        q,
+        gateway=gateway,
+        embedder=embedder,
+        reranker=reranker,
+        support_checker=support_checker,
+        config=config,
+    )
+    found, reply, models, provider, language = g.found, g.reply, g.models, g.provider, g.language
+    passages = found.passages
 
     now = datetime.now(UTC)  # one clock for every citation in this answer
-    numbered = {i: p for i, p in enumerate(passages, start=1)}
+    numbered = g.numbered
     languages = quote_languages(engine, passages) if reply.answerable else {}
     with engine.begin() as conn:
         verified = verify_markers(

@@ -8,6 +8,8 @@ pnpm eval:testset -- check --corpus   # also resolve every gold section in the l
 pnpm eval:testset -- freeze           # write FROZEN.sha256 (once, before any tuning)
 ```
 
+To run the baselines over these questions, see [../README.md](../README.md) (`pnpm eval:run`).
+
 ## Rows
 
 | Field | Meaning |

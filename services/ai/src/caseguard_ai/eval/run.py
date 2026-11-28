@@ -1,0 +1,742 @@
+"""Run the PRD §11 baselines over the test set and score them (#276, FR-EVAL-4, FR-EVAL-6).
+
+    pnpm eval:run -- --baseline B2 --limit 3
+    pnpm eval:run -- --baseline all --providers nvidia-nim
+    pnpm eval:run -- --baseline B1 --heldout          # the frozen held-out set: measured runs only
+    pnpm eval:run -- compare eval/runs/a.json eval/runs/b.json
+
+Baselines (PRD §11): **B0** the LLM alone, no passages (prompt ``answer-b0-v1``); **B1** dense
+retrieval only, no sparse search, no fusion, no rerank; **B2** hybrid + RRF + rerank, the
+production pipeline. "Full" (B2 + graph) waits until graph expansion is wired into research.
+
+Every run is scored deterministically against the gold ``{act, section}`` of each row (no RAGAS
+yet) and written to ``eval/runs/<UTC timestamp>-<baseline>.json`` with its full configuration
+(FR-EVAL-4), so two runs can be compared.
+
+**Nothing is written to the database.** Each question goes through ``research.answer.generate``
+and ``trust.verify.verify_markers`` on a read-only connection, the same steps
+``answer_question`` takes, but without ``store.write_answer``: an evaluation sweep would
+otherwise fill ``ai.answer_traces`` with hundreds of scratch answers. The run file keeps what a
+trace would (ranked-list sizes, models, statuses), so nothing is lost.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import statistics
+import sys
+import time
+import uuid
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+from caseguard_ai.eval.testset import ACTS, FROZEN, sha256
+from caseguard_ai.eval.testset import ROOT as TESTSET_ROOT
+from caseguard_ai.research.answer import (
+    DEFAULT_PIPELINE,
+    Generated,
+    PipelineConfig,
+    Question,
+    generate,
+)
+from caseguard_ai.research.parse import answer_text
+from caseguard_ai.research.prompts import answer_b0_v1, answer_v1
+from caseguard_ai.retrieval import hybrid
+from caseguard_ai.retrieval.hybrid import Passage, Scope
+from caseguard_ai.retrieval.rrf import RRF_K
+from caseguard_ai.trust.prompts import support_v1
+from caseguard_ai.trust.status import VERIFIER_VERSION
+from caseguard_ai.trust.verify import verify_markers
+
+RUNS = TESTSET_ROOT.parent / "runs"
+REPO = TESTSET_ROOT.parents[1]
+# The corpus the test set was frozen against (eval/testset/README.md, "Freezing").
+CORPUS_LABEL = "eval-frozen-2"
+RUN_FORMAT = 1
+
+BASELINES: dict[str, PipelineConfig] = {
+    "B0": PipelineConfig(retrieval="none", rerank=False),
+    "B1": PipelineConfig(retrieval="dense", rerank=False),
+    "B2": DEFAULT_PIPELINE,
+}
+
+# One scratch scope for every evaluation question: no cases, so only the corpus is searched.
+EVAL_USER = uuid.uuid5(uuid.NAMESPACE_URL, "caseguard:eval:run:user")
+EVAL_ACCOUNT = uuid.uuid5(uuid.NAMESPACE_URL, "caseguard:eval:run:account")
+
+TEMPERATURE = 0.0  # the gateway's default for every chat call
+
+
+# ── matching a citation to the gold ─────────────────────────────────────────────────────────
+
+
+def section_key(section: str | None) -> str | None:
+    """One spelling per section number: "22-A", "22A" and "22 a" are all "22A"."""
+    if not section:
+        return None
+    return re.sub(r"[\s\-]", "", section).upper()
+
+
+def act_of_title(title: str | None) -> str | None:
+    """The gold act code of a corpus document title, or None for anything else."""
+    if not title:
+        return None
+    t = re.sub(r"^the\s+", "", title.strip(), flags=re.I).lower()
+    # Longest prefix first, so no shorter name shadows a longer one.
+    for code, prefix in sorted(ACTS.items(), key=lambda kv: -len(kv[1])):
+        if t.startswith(prefix.lower()):
+            return code
+    return None
+
+
+def gold_keys(row: dict[str, Any]) -> set[tuple[str, str]]:
+    return {(g["act"], section_key(g["section"]) or "") for g in row.get("gold", [])}
+
+
+# B0 cites in prose. Each act's names, as a model writes them; matched case-insensitively.
+_ACT_ALIASES: dict[str, tuple[str, ...]] = {
+    "FRDLA": (r"Fiscal\s+Responsibility\s+and\s+Debt\s+Limitation\s+Act",),
+    "PTLA": (r"Professions?\s+Tax\s+Limitation\s+Act",),
+    "PPC": (r"Pakistan\s+Penal\s+Code", r"P\.?\s?P\.?\s?C\.?"),
+    "CrPC": (r"Code\s+of\s+Criminal\s+Procedure", r"Cr\.?\s?P\.?\s?C\.?"),
+    "CPC": (r"Code\s+of\s+Civil\s+Procedure", r"C\.?\s?P\.?\s?C\.?"),
+    "CA": (r"(?:Pakistan\s+)?Contract\s+Act",),
+    "SRA": (r"Specific\s+Relief\s+Act",),
+    "LA": (r"Limitation\s+Act",),
+    "QSO": (r"Qanun-?\s?e-?\s?Shahadat(?:\s+Order)?", r"Q\.?\s?S\.?\s?O\.?"),
+}
+_ACT = "|".join(f"(?P<{code}>{'|'.join(alts)})" for code, alts in _ACT_ALIASES.items())
+_KW = r"(?:sections?|ss?\.|u/s\.?|art(?:icle)?s?\.?)"
+_NUM = r"(?P<num>\d{1,4}(?:-?[A-Z](?![a-z]))?)(?:\s*\(\s*\w{1,4}\s*\))*"
+_YEAR = r"(?:,?\s*\d{4})?"
+# "section 302 of the Pakistan Penal Code", "s. 497 Cr.P.C.", "Article 117 of the QSO" …
+_NUM_FIRST = re.compile(
+    rf"\b{_KW}\s*{_NUM}\s*,?\s*(?:of\s+(?:the\s+)?)?(?:{_ACT})(?![A-Za-z])", re.I
+)
+# … and "the Contract Act, 1872, section 10", "PPC s. 302".
+_ACT_FIRST = re.compile(rf"(?<![A-Za-z])(?:{_ACT}){_YEAR}\s*,?\s*\(?{_KW}\s*{_NUM}", re.I)
+
+
+def mentioned_sections(text: str | None) -> list[tuple[str, str]]:
+    """The (act code, section key) pairs a prose answer names, in order, each once."""
+    if not text:
+        return []
+    found: dict[tuple[int, int], tuple[str, str]] = {}
+
+    def pair(m: re.Match[str]) -> tuple[str, str]:
+        code = next(c for c in _ACT_ALIASES if m.group(c))
+        return code, section_key(m.group("num")) or ""
+
+    for m in _NUM_FIRST.finditer(text):
+        found[m.span()] = pair(m)
+    # "s. 22-A CrPC. Section 10 of the Contract Act": the act-first reading ("CrPC … Section
+    # 10") overlaps a number-first one, which wins.
+    for m in _ACT_FIRST.finditer(text):
+        if not any(m.start() < end and start < m.end() for start, end in found):
+            found[m.span()] = pair(m)
+    ordered = (found[span] for span in sorted(found))
+    return list(dict.fromkeys(ordered))
+
+
+# ── scoring ─────────────────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Cited:
+    act: str | None
+    section: str | None
+    status: str | None  # the trust status; None for B0, which has no trust layer
+    correct: bool
+
+
+@dataclass
+class Outcome:
+    """What one question produced, in the terms the metrics need."""
+
+    answered: bool
+    cited: list[tuple[str | None, str | None, str | None]]  # (act, section key, status)
+    latency_ms: int
+    generation_ms: int | None = None
+    model: str | None = None
+    invalid_markers: int = 0
+    retrieved: dict[str, int] = field(default_factory=dict)
+    gold_retrieved: bool | None = None  # a gold section among the passages; None for B0
+    error: str | None = None
+
+
+def score(row: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
+    """Score one question (FR-EVAL-6).
+
+    - ``correct``: an answerable row is correct when the answer cites a gold section; an
+      unanswerable row is correct when the system said "not supported".
+    - ``not_supported_correct``: the system answered exactly when the row is answerable.
+    - ``unflagged_incorrect``: citations that miss the gold (every citation on an unanswerable
+      row) but came out ``verified``. B0 has no trust layer, so all its incorrect citations
+      count. A non-gold citation can still be a fair one, so this is an upper bound.
+    """
+    gold = gold_keys(row)
+    cited = [Cited(a, s, st, (a, s) in gold) for a, s, st in outcome.cited]
+    hits = {(c.act, c.section) for c in cited if c.correct}
+    if outcome.error is not None:  # a failed question is wrong, never a lucky "not supported"
+        correct = False
+    elif row["answerable"]:
+        correct = outcome.answered and bool(hits)
+    else:
+        correct = not outcome.answered
+    unflagged = sum(1 for c in cited if not c.correct and c.status in (None, "verified"))
+    return {
+        "id": row["id"],
+        "domain": row["domain"],
+        "answerable": row["answerable"],
+        "gold": sorted(f"{a} s.{s}" for a, s in gold),
+        "answered": outcome.answered,
+        "citations": [asdict(c) for c in cited],
+        "correct": correct,
+        "gold_recall": len(hits) / len(gold) if gold else None,
+        "not_supported_correct": outcome.error is None and outcome.answered == row["answerable"],
+        "unflagged_incorrect": unflagged,
+        "gold_retrieved": outcome.gold_retrieved,
+        "invalid_markers": outcome.invalid_markers,
+        "retrieved": outcome.retrieved,
+        "latency_ms": outcome.latency_ms,
+        "generation_ms": outcome.generation_ms,
+        "model": outcome.model,
+        "error": outcome.error,
+    }
+
+
+def _share(values: Sequence[bool]) -> float | None:
+    return round(sum(values) / len(values), 4) if values else None
+
+
+def _percentile(values: Sequence[int], q: float) -> int | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, round(q * (len(ordered) - 1)))]
+
+
+def aggregate(scores: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """The run's metrics. Questions that errored count as wrong and are also counted."""
+    answerable = [s for s in scores if s["answerable"]]
+    unanswerable = [s for s in scores if not s["answerable"]]
+    citations = [c for s in scores for c in s["citations"]]
+    recalls = [s["gold_recall"] for s in answerable if s["gold_recall"] is not None]
+    latencies = [s["latency_ms"] for s in scores if s["error"] is None]
+    retrieved = [s["gold_retrieved"] for s in answerable if s["gold_retrieved"] is not None]
+    return {
+        "questions": len(scores),
+        "errors": sum(s["error"] is not None for s in scores),
+        "citation_correctness": _share([s["correct"] for s in scores]),
+        "citation_correctness_answerable": _share([s["correct"] for s in answerable]),
+        "citation_precision": _share([c["correct"] for c in citations]),
+        "gold_recall": round(statistics.fmean(recalls), 4) if recalls else None,
+        "not_supported_accuracy": _share([s["not_supported_correct"] for s in scores]),
+        # The decline rates leave failed questions out.
+        "unanswerable_declined": _share(
+            [not s["answered"] for s in unanswerable if s["error"] is None]
+        ),
+        "answerable_declined": _share(
+            [not s["answered"] for s in answerable if s["error"] is None]
+        ),
+        "unflagged_incorrect": sum(s["unflagged_incorrect"] for s in scores),
+        "citations": len(citations),
+        "statuses": dict(Counter(c["status"] or "none" for c in citations)),
+        "gold_in_passages": _share(retrieved),
+        "latency_ms": {
+            "mean": round(statistics.fmean(latencies)) if latencies else None,
+            "p50": _percentile(latencies, 0.5),
+            "p95": _percentile(latencies, 0.95),
+            "max": max(latencies) if latencies else None,
+        },
+    }
+
+
+# ── running one question ────────────────────────────────────────────────────────────────────
+
+
+def _passage_key(p: Passage) -> tuple[str | None, str | None]:
+    return act_of_title(p.title), section_key(p.section_id)
+
+
+def question_for(row: dict[str, Any], allowed_providers: list[str] | None) -> Question:
+    return Question(
+        request_id=uuid.uuid4(),
+        question=row["question"],
+        scope=Scope(user_id=EVAL_USER, account_id=EVAL_ACCOUNT),
+        language="en",
+        law_as_of=date.fromisoformat(row["as_of"]) if row.get("as_of") else None,
+        allowed_providers=allowed_providers,
+    )
+
+
+@dataclass
+class Pipeline:
+    """The dependencies one baseline needs. ``gateway`` may record its last generation call
+    (``last``, as ``research.ask_cli.RecordingGateway`` does) for the generation latency."""
+
+    engine: Any
+    gateway: Any
+    embedder: Any
+    reranker: Any
+    support_checker: Any
+    config: PipelineConfig
+    stale_days: int | None = None
+    allowed_providers: list[str] | None = None
+
+
+def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
+    """Answer one row the way ``answer_question`` would, without writing anything."""
+    q = question_for(row, p.allowed_providers)
+    if hasattr(p.gateway, "last"):
+        p.gateway.last = None
+    started = time.perf_counter()
+    g: Generated = generate(
+        p.engine,
+        q,
+        gateway=p.gateway,
+        embedder=p.embedder,
+        reranker=p.reranker,
+        support_checker=p.support_checker,
+        config=p.config,
+    )
+    last = getattr(p.gateway, "last", None)
+    generation_ms = last.latency_ms if last is not None else None
+    model = g.models.get("generation")
+
+    if p.config.retrieval == "none":
+        text = answer_text(g.raw or "")
+        cited: list[tuple[str | None, str | None, str | None]] = [
+            (a, s, None) for a, s in mentioned_sections(text)
+        ]
+        return Outcome(
+            answered=bool(text),
+            cited=cited,
+            latency_ms=round((time.perf_counter() - started) * 1000),
+            generation_ms=generation_ms,
+            model=model,
+        )
+
+    numbered = g.numbered
+    by_chunk = {passage.chunk_id: passage for passage in numbered.values()}
+    # A read-only connection: the checks read the corpus, and nothing is committed.
+    with p.engine.connect() as conn:
+        verified = verify_markers(
+            conn,
+            g.reply,
+            numbered,
+            support_checker=p.support_checker,
+            allowed_providers=q.allowed_providers,
+            languages={},
+            now=datetime.now(UTC),
+            stale_days=p.stale_days,
+        )
+        conn.rollback()
+    answered = g.reply.answerable and bool(verified.citations)
+    cited = []
+    if answered:
+        for c in verified.citations:
+            passage = by_chunk.get(c.chunk_id) if c.chunk_id else None
+            act, section = _passage_key(passage) if passage else (None, None)
+            cited.append((act, section, c.status))
+    gold = gold_keys(row)
+    trace = g.found.trace()
+    return Outcome(
+        answered=answered,
+        cited=cited,
+        latency_ms=round((time.perf_counter() - started) * 1000),
+        generation_ms=generation_ms,
+        model=model,
+        invalid_markers=verified.invalid_markers,
+        retrieved={name: len(items) for name, items in trace.items()},
+        gold_retrieved=any(_passage_key(x) in gold for x in g.found.passages) if gold else None,
+    )
+
+
+def run_rows(
+    rows: Iterable[dict[str, Any]],
+    p: Pipeline,
+    *,
+    errors: tuple[type[BaseException], ...] = (),
+    progress: Callable[[dict[str, Any]], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Score every row. An exception in ``errors`` (a provider failure) marks that row as an
+    error and the run goes on; anything else stops the run."""
+    scores = []
+    for row in rows:
+        started = time.perf_counter()
+        try:
+            outcome = run_question(row, p)
+        except errors as exc:
+            outcome = Outcome(
+                answered=False,
+                cited=[],
+                latency_ms=round((time.perf_counter() - started) * 1000),
+                error=f"{type(exc).__name__}: {exc}",
+            )
+        scored = score(row, outcome)
+        scores.append(scored)
+        if progress:
+            progress(scored)
+    return scores
+
+
+# ── the run file ────────────────────────────────────────────────────────────────────────────
+
+
+def git_state() -> dict[str, Any]:
+    """The code commit (PRD §11), the way corpus dumps record theirs."""
+    from caseguard_ai.ingest.dump import _git
+
+    commit = _git("rev-parse", "HEAD")
+    status = _git("status", "--porcelain") if commit else None
+    return {
+        "commit": commit,
+        "branch": _git("rev-parse", "--abbrev-ref", "HEAD") if commit else None,
+        "dirty": bool(status) if status is not None else None,
+    }
+
+
+def testset_state(path: Path, split: str) -> dict[str, Any]:
+    frozen = path.parent / FROZEN
+    digest = sha256(path)
+    out: dict[str, Any] = {"split": split, "file": path.name, "sha256": digest}
+    if split == "heldout" and frozen.exists():
+        out["matches_frozen"] = frozen.read_text(encoding="utf-8").split()[0] == digest
+    return out
+
+
+def corpus_state(engine: Any, label: str) -> dict[str, Any]:
+    """The corpus label the run claims, and what the database actually holds."""
+    from sqlalchemy import text
+
+    out: dict[str, Any] = {"label": label}
+    try:
+        with engine.connect() as conn:
+            meta = conn.execute(text("SELECT * FROM corpus.corpus_meta")).mappings().first()
+            out["documents"] = conn.execute(
+                text("SELECT count(*) FROM corpus.documents")
+            ).scalar_one()
+            out["chunks"] = conn.execute(text("SELECT count(*) FROM corpus.chunks")).scalar_one()
+            revision = conn.execute(text("SELECT version_num FROM ai.alembic_version")).first()
+    except Exception as exc:  # the file still records the label; the run decides if it can go on
+        out["unavailable"] = type(exc).__name__
+        return out
+    if meta is not None:
+        out["meta"] = {
+            k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in meta.items()
+        }
+    out["alembic_revision"] = revision[0] if revision else None
+    return out
+
+
+def configuration(
+    baseline: str, config: PipelineConfig, settings: Any, support_checker: Any
+) -> dict[str, Any]:
+    """Model ids, parameters and prompt versions (FR-EVAL-4, PRD §11 "Recorded per run")."""
+    models: dict[str, Any] = {
+        "generation": {
+            "model": settings.llm_generation_model or None,
+            "provider": settings.llm_generation_provider or None,
+            "base_url": settings.llm_generation_base_url or None,
+            "temperature": TEMPERATURE,
+            "max_tokens": settings.llm_generation_max_tokens,
+        },
+    }
+    prompts = {"answer": answer_b0_v1.VERSION if config.retrieval == "none" else answer_v1.VERSION}
+    pipeline: dict[str, Any] = {"retrieval": config.retrieval, "rerank": config.rerank}
+    if config.retrieval != "none":
+        models["embedding"] = {
+            "model": settings.embedding_model,
+            "revision": settings.embedding_revision,
+        }
+        models["support"] = {
+            "id": getattr(support_checker, "model_id", None),
+            "model": settings.support_model,
+            "revision": settings.support_revision,
+            "pass_threshold": settings.support_pass_threshold,
+            "fail_threshold": settings.support_fail_threshold,
+            "llm_fallback": settings.support_llm_fallback,
+            "llm_pass_floor": settings.support_llm_pass_floor,
+        }
+        models["judge"] = {
+            "model": settings.llm_judge_model or None,
+            "provider": settings.llm_judge_provider or None,
+            "max_tokens": settings.llm_judge_max_tokens,
+        }
+        prompts["support"] = support_v1.VERSION
+        pipeline |= {
+            "dense_k": hybrid.DENSE_K,
+            "final_k": hybrid.FINAL_K,
+            "history_turns": 0,
+        }
+        if config.retrieval == "hybrid":
+            pipeline |= {"sparse_k": hybrid.SPARSE_K, "rrf_k": RRF_K, "fused_k": hybrid.FUSED_K}
+        if config.rerank:
+            pipeline["fused_k"] = hybrid.FUSED_K
+            models["reranker"] = {
+                "model": settings.reranker_model,
+                "revision": settings.reranker_revision,
+            }
+    return {
+        "baseline": baseline,
+        "pipeline": pipeline,
+        "models": models,
+        "prompts": prompts,
+        "verifier_version": VERIFIER_VERSION,
+        "ragas": None,  # not run yet (#276 scope): deterministic metrics only
+    }
+
+
+def run_file_name(started: datetime, baseline: str) -> str:
+    return f"{started.strftime('%Y%m%dT%H%M%SZ')}-{baseline}.json"
+
+
+def write_run(out_dir: Path, run: dict[str, Any]) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    started = datetime.fromisoformat(run["started_at"])
+    path = out_dir / run_file_name(started, run["config"]["baseline"])
+    path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def build_run(
+    *,
+    started: datetime,
+    finished: datetime,
+    config: dict[str, Any],
+    testset: dict[str, Any],
+    corpus: dict[str, Any],
+    git: dict[str, Any],
+    allowed_providers: list[str] | None,
+    limit: int | None,
+    scores: list[dict[str, Any]],
+) -> dict[str, Any]:
+    observed = sorted({s["model"] for s in scores if s["model"]})
+    return {
+        "format": RUN_FORMAT,
+        "started_at": started.isoformat(),
+        "finished_at": finished.isoformat(),
+        "config": config | {"observed_generation_models": observed},
+        "testset": testset | {"questions": len(scores), "limit": limit},
+        "corpus": corpus,
+        "code": git,
+        "allowed_providers": allowed_providers,
+        "stored_traces": False,
+        "metrics": aggregate(scores),
+        "questions": scores,
+    }
+
+
+# ── compare ─────────────────────────────────────────────────────────────────────────────────
+
+COLUMNS: tuple[tuple[str, str], ...] = (
+    ("citation_correctness", "correct"),
+    ("citation_precision", "precision"),
+    ("gold_recall", "recall"),
+    ("not_supported_accuracy", "not-supp"),
+    ("unanswerable_declined", "unans-decl"),
+    ("unflagged_incorrect", "unflagged"),
+    ("gold_in_passages", "gold-in-ctx"),
+)
+
+
+def _cell(value: Any) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value)
+
+
+def compare(runs: Sequence[dict[str, Any]], names: Sequence[str]) -> str:
+    header = ["run", "base", "split", "n", *(label for _, label in COLUMNS), "p50 ms", "p95 ms"]
+    rows = [header]
+    for name, run in zip(names, runs, strict=True):
+        m = run["metrics"]
+        rows.append(
+            [
+                name,
+                run["config"]["baseline"],
+                run["testset"]["split"],
+                str(m["questions"]),
+                *(_cell(m.get(key)) for key, _ in COLUMNS),
+                _cell(m["latency_ms"]["p50"]),
+                _cell(m["latency_ms"]["p95"]),
+            ]
+        )
+    widths = [max(len(r[i]) for r in rows) for i in range(len(header))]
+    lines = ["  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)) for r in rows]
+    commits = {run["code"].get("commit") for run in runs}
+    corpora = {run["corpus"].get("label") for run in runs}
+    hashes = {run["testset"]["sha256"] for run in runs}
+    for what, values in (("commits", commits), ("corpora", corpora), ("test set files", hashes)):
+        if len(values) > 1:
+            lines.append(f"note: the runs differ in {what}: {', '.join(map(str, sorted(values)))}")
+    return "\n".join(lines)
+
+
+# ── the CLI ─────────────────────────────────────────────────────────────────────────────────
+
+
+def load_rows(heldout: bool, root: Path = TESTSET_ROOT) -> tuple[Path, list[dict[str, Any]]]:
+    path = root / ("heldout.jsonl" if heldout else "dev.jsonl")
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    return path, rows
+
+
+def _providers(value: str) -> list[str]:
+    ids = [v.strip() for v in value.split(",") if v.strip()]
+    if not ids:
+        raise argparse.ArgumentTypeError("at least one provider id")
+    return ids
+
+
+def _build_pipeline(config: PipelineConfig, providers: list[str] | None) -> tuple[Pipeline, Any]:
+    """The real dependencies, loading only the models this baseline uses."""
+    from caseguard_ai.api import deps
+    from caseguard_ai.config import get_settings
+    from caseguard_ai.ingest.embedder import HashEmbedder
+    from caseguard_ai.research.ask_cli import build_gateway
+    from caseguard_ai.retrieval.reranker import OverlapReranker
+    from caseguard_ai.trust.support import StubSupportChecker
+
+    settings = get_settings()
+    retrieves = config.retrieval != "none"
+    pipeline = Pipeline(
+        engine=deps.get_engine(),
+        gateway=build_gateway(settings),
+        # Placeholders are never called: B0 retrieves and checks nothing, B1 reranks nothing.
+        embedder=deps.get_embedder() if retrieves else HashEmbedder(),
+        reranker=deps.get_reranker() if retrieves and config.rerank else OverlapReranker(),
+        support_checker=deps.get_support_checker() if retrieves else StubSupportChecker(),
+        config=config,
+        stale_days=settings.trust_stale_days,
+        allowed_providers=providers,
+    )
+    return pipeline, settings
+
+
+def _progress(scored: dict[str, Any]) -> None:
+    mark = "ERR " if scored["error"] else ("ok  " if scored["correct"] else "miss")
+    cited = ", ".join(f"{c['act']} s.{c['section']}" for c in scored["citations"]) or "-"
+    print(
+        f"{mark} {scored['id']}  {scored['latency_ms']:>6} ms  gold={','.join(scored['gold']) or '-'}"
+        f"  cited={cited}",
+        file=sys.stderr,
+    )
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    from sqlalchemy.exc import OperationalError
+
+    from caseguard_ai.gateway.client import GatewayError, NoProviderError
+    from caseguard_ai.retrieval.guard import CorpusNotReady, EmbeddingMismatch
+
+    path, rows = load_rows(args.heldout)
+    if args.limit is not None:
+        rows = rows[: args.limit]
+    testset = testset_state(path, "heldout" if args.heldout else "dev")
+    if testset.get("matches_frozen") is False:
+        print("FAIL  heldout.jsonl no longer matches FROZEN.sha256", file=sys.stderr)
+        return 2
+    names = list(BASELINES) if args.baseline == "all" else [args.baseline]
+    code = git_state()
+    for name in names:
+        config = BASELINES[name]
+        pipeline, settings = _build_pipeline(config, args.providers)
+        started = datetime.now(UTC)
+        print(f"{name} ({config.label}) on {path.name}: {len(rows)} questions", file=sys.stderr)
+        try:
+            scores = run_rows(rows, pipeline, errors=(GatewayError,), progress=_progress)
+        except NoProviderError as exc:
+            print(f"FAIL  no generation provider: {exc}. Set LLM_GENERATION_* in .env.")
+            return 2
+        except (CorpusNotReady, EmbeddingMismatch) as exc:
+            print(f"FAIL  the corpus is not ready ({type(exc).__name__}): {exc}")
+            return 2
+        except OperationalError:
+            print("FAIL  the database is unavailable: run pnpm db:up.")
+            return 2
+        finally:
+            pipeline.gateway.close()
+        run = build_run(
+            started=started,
+            finished=datetime.now(UTC),
+            config=configuration(name, config, settings, pipeline.support_checker),
+            testset=testset,
+            corpus=corpus_state(pipeline.engine, args.corpus_label),
+            git=code,
+            allowed_providers=args.providers,
+            limit=args.limit,
+            scores=scores,
+        )
+        out = write_run(Path(args.out), run)
+        print(compare([run], [out.name]))
+        print(f"wrote {out}")
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    # `pnpm eval:run` runs from services/ai, so a path is also tried from the repo root.
+    paths = [Path(p) if Path(p).exists() else REPO / p for p in args.runs]
+    if not paths:
+        paths = sorted(Path(args.out).glob("*.json"))
+    if not paths:
+        print("no run files to compare")
+        return 1
+    runs = [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+    print(compare(runs, [p.name for p in paths]))
+    return 0
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    argv = [a for a in argv if a != "--"]  # `pnpm eval:run -- ...` forwards the `--`
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("--out", default=str(RUNS), help="the run files' folder (eval/runs)")
+    if argv[:1] == ["compare"]:
+        parser.add_argument("command")
+        parser.add_argument("runs", nargs="*", help="run files (default: every one in --out)")
+        return parser.parse_args(argv)
+    parser.add_argument("--baseline", choices=[*BASELINES, "all"], default="B2")
+    parser.add_argument("--limit", type=int, default=None, help="only the first N questions")
+    parser.add_argument(
+        "--heldout",
+        action="store_true",
+        help="run the frozen held-out set instead of dev (measured runs only, PRD §11)",
+    )
+    parser.add_argument(
+        "--providers",
+        type=_providers,
+        default=None,
+        help="comma-separated allow-list of provider ids (default: local providers only, SEC-11)",
+    )
+    parser.add_argument(
+        "--corpus-label",
+        default=CORPUS_LABEL,
+        help=f"the corpus snapshot restored for this run (default {CORPUS_LABEL})",
+    )
+    args = parser.parse_args(argv)
+    args.command = "run"
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    import structlog
+
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    if args.command == "compare":
+        return cmd_compare(args)
+    # Log lines go to stderr so stdout stays the summary.
+    structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
+    return cmd_run(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
