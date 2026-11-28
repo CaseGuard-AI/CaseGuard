@@ -56,6 +56,7 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
   let citations: Map<string, Citation>; // the fake trust store, readable by id alone
   let scopes: { route: "answer" | "draft"; scope: Scope }[];
   let citationLookups: string[];
+  let sourceLookups: string[];
 
   /** What services/ai retrieves for a scope: only the caller's own allowed cases. */
   function retrieve(scope: Scope) {
@@ -106,8 +107,9 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
       if (!found) throw new AiHttpError(`/ai/v1/citations/${id}`, 404);
       return structuredClone(found);
     },
-    // services/ai serves corpus documents only: a case document is never a source (404).
+    // As services/ai does: corpus documents only, so a case document is never a source (404).
     getSource: async (id) => {
+      sourceLookups.push(id);
       if (id !== PUBLIC_SOURCE) throw new AiHttpError(`/ai/v1/sources/${id}`, 404);
       return {
         id,
@@ -123,6 +125,7 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
     const res = await request(app)
       .post("/api/v1/auth/register")
       .send({ email, password: PASSWORD, name: email.split("@")[0] });
+    expect(res.status).toBe(201);
     return { token: res.body.accessToken as string, userId: res.body.user.id as string };
   }
 
@@ -134,7 +137,16 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
         .post(`/api/v1${path}`)
         .set("Authorization", `Bearer ${token}`)
         .send(body ?? {}),
+    put: (path: string, body: object) =>
+      request(app).put(`/api/v1${path}`).set("Authorization", `Bearer ${token}`).send(body),
   });
+
+  /** POST that must create: asserts 201 before the body is read. */
+  async function create(token: string, path: string, body: object) {
+    const res = await as(token).post(path, body);
+    expect(res.status).toBe(201);
+    return res.body;
+  }
 
   async function newCase(token: string) {
     const res = await as(token).post("/cases", { title: "State v. Ahmed" });
@@ -142,7 +154,11 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
     return res.body.id as string;
   }
 
-  /** Alice's case with its private marker document, and her answer and draft that cite it. */
+  /**
+   * Alice's case with its private marker document; her conversation (titled with the marker)
+   * and answer citing it; and her draft, saved with the marker in its title and with the
+   * assisted section, marker citation included, as its body.
+   */
   async function aliceWithMarker() {
     const caseId = await newCase(alice.token);
     const documentId = randomUUID();
@@ -150,22 +166,44 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
       documentId,
       text: `The client's confidential statement: ${MARKER}`,
     });
-    const conversation = (await as(alice.token).post("/conversations", { caseId })).body
-      .id as string;
+    const conversation = (
+      await create(alice.token, "/conversations", { caseId, title: `Ahmed ${MARKER}` })
+    ).id as string;
     const asked = await as(alice.token).post(`/conversations/${conversation}/messages`, {
       question: "What governs bail?",
     });
     expect(asked.status).toBe(201);
-    const draft = (
-      await as(alice.token).post("/drafts", { templateId: "bail_application", caseId })
-    ).body.id as string;
+    const created = await create(alice.token, "/drafts", {
+      templateId: "bail_application",
+      caseId,
+    });
+    const draft = created.id as string;
     const assisted = await as(alice.token).post(`/drafts/${draft}/sections/grounds/assist`, {});
     expect(assisted.status).toBe(200);
-    // The control: within her own case, Alice does get her marker back.
-    expect(leaks(asked.body)).toBe(true);
-    expect(leaks(assisted.body)).toBe(true);
+    const saved = await as(alice.token).put(`/drafts/${draft}`, {
+      version: created.version,
+      title: `Bail for ${MARKER}`,
+      caseId,
+      fields: created.fields,
+      sections: [{ key: "grounds", body: assisted.body.text }],
+    });
+    expect(saved.status).toBe(200);
     const cited = [...citations.values()].filter((c) => c.sourceId === documentId);
-    expect(cited).toHaveLength(2);
+    expect(cited).toHaveLength(2); // one from the answer, one from the draft
+    const draftCitation = cited.find((c) => assisted.body.text.includes(c.id))!.id;
+
+    // The controls: Alice herself gets her marker from every route Bob is checked on.
+    expect(leaks(asked.body)).toBe(true);
+    expect(leaks((await as(alice.token).get("/conversations")).body)).toBe(true);
+    expect(leaks((await as(alice.token).get(`/conversations/${conversation}`)).body)).toBe(true);
+    expect(leaks((await as(alice.token).get("/drafts")).body)).toBe(true);
+    expect(leaks((await as(alice.token).get(`/drafts/${draft}`)).body)).toBe(true);
+    citationLookups = [];
+    const exported = await as(alice.token).get(`/drafts/${draft}/export?format=docx`);
+    expect(exported.status).toBe(200);
+    expect(citationLookups).toContain(draftCitation); // the export does read the citation
+    citationLookups = [];
+    sourceLookups = [];
     return { caseId, documentId, conversation, draft, citationIds: cited.map((c) => c.id) };
   }
 
@@ -184,6 +222,7 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
     citations = new Map();
     scopes = [];
     citationLookups = [];
+    sourceLookups = [];
     app = createApp({
       env: {
         CORS_ORIGIN: "http://localhost:3000",
@@ -225,7 +264,7 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
     const foreign = await as(bob.token).post("/conversations", { caseId: a.caseId });
     expect(foreign.status).toBe(400);
     for (const body of [{}, { caseId: bobsCase }]) {
-      const id = (await as(bob.token).post("/conversations", body)).body.id as string;
+      const id = (await create(bob.token, "/conversations", body)).id as string;
       const res = await as(bob.token).post(`/conversations/${id}/messages`, {
         question: "What did the client say?",
       });
@@ -259,25 +298,32 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
       { templateId: "bail_application" },
       { templateId: "bail_application", caseId: bobsCase },
     ]) {
-      const id = (await as(bob.token).post("/drafts", body)).body.id as string;
+      const id = (await create(bob.token, "/drafts", body)).id as string;
       const res = await as(bob.token).post(`/drafts/${id}/sections/grounds/assist`, {});
       expect(res.status).toBe(200);
       expect(leaks(res.body)).toBe(false);
       expect(leaks((await as(bob.token).get(`/drafts/${id}`)).body)).toBe(false);
     }
     expectBobsScopes([bobsCase]);
-    expect(leaks((await as(bob.token).get("/drafts")).body)).toBe(false);
+    // Alice's saved draft carries the marker in its title, its section and its citation (see
+    // the controls in aliceWithMarker); none of it reaches Bob's list, read or export.
+    const list = await as(bob.token).get("/drafts");
+    expect(list.status).toBe(200);
+    expect(list.body.items).toHaveLength(2); // only his own two
+    expect(leaks(list.body)).toBe(false);
     for (const res of [
       await as(bob.token).get(`/drafts/${a.draft}`),
       await as(bob.token).post(`/drafts/${a.draft}/sections/grounds/assist`, {}),
-      await as(bob.token).get(`/drafts/${a.draft}/export`),
+      await as(bob.token).get(`/drafts/${a.draft}/export?format=docx`),
     ]) {
       expect(res.status).toBe(404);
       expect(leaks(res.body)).toBe(false);
     }
+    // The export of a draft that isn't his never reads Alice's citations from services/ai.
+    expect(citationLookups.filter((id) => a.citationIds.includes(id))).toEqual([]);
   });
 
-  it("sources: Alice's citations and case document are 404 to Bob, before services/ai is asked", async () => {
+  it("citations: Alice's citations are 404 to Bob, before services/ai is asked", async () => {
     const a = await aliceWithMarker();
     for (const id of a.citationIds) {
       const res = await as(bob.token).get(`/citations/${id}`);
@@ -285,12 +331,23 @@ describe.skipIf(!url)("SEC-8: user A's marker never reaches user B (#274)", () =
       expect(leaks(res.body)).toBe(false);
     }
     expect(citationLookups.filter((id) => a.citationIds.includes(id))).toEqual([]);
-    const source = await as(bob.token).get(`/sources/${a.documentId}`);
-    expect(source.status).toBe(404);
-    expect(leaks(source.body)).toBe(false);
     // The control: Alice can read her own citation.
     const own = await as(alice.token).get(`/citations/${a.citationIds[0]}`);
     expect(own.status).toBe(200);
     expect(leaks(own.body)).toBe(true);
+  });
+
+  // CONTRACT ASSUMPTION, not an apps/api check: GET /sources/:id has no case or owner check in
+  // apps/api; every id goes through to services/ai. A case document stays private only because
+  // services/ai serves corpus documents alone (pinned on that side by test_leakage.py
+  // test_a_case_document_is_never_served_as_a_source). The scoped check for private case
+  // documents (#101, see routes/sources.ts) should replace this with "404 before services/ai is
+  // asked", as for citations above.
+  it("sources: apps/api passes a case document id through; services/ai's 404 is what keeps it private", async () => {
+    const a = await aliceWithMarker();
+    const source = await as(bob.token).get(`/sources/${a.documentId}`);
+    expect(sourceLookups).toEqual([a.documentId]); // apps/api asked services/ai, unfiltered
+    expect(source.status).toBe(404); // services/ai's answer (the fake follows it), passed on
+    expect(leaks(source.body)).toBe(false);
   });
 });

@@ -29,7 +29,7 @@ from caseguard_ai.ingest.embed import run
 from caseguard_ai.ingest.embedder import HashEmbedder
 from caseguard_ai.ingest.load import load
 from caseguard_ai.main import app
-from caseguard_ai.precedents.search import PUBLIC
+from caseguard_ai.precedents import search as search_module
 from caseguard_ai.retrieval.hybrid import Scope, retrieve
 from caseguard_ai.retrieval.reranker import OverlapReranker
 from tests.conftest import TOKEN
@@ -105,9 +105,8 @@ def engine() -> Iterator[Engine]:
     with eng.begin() as conn:  # freshly retrieved, so nothing is "stale" by the calendar
         conn.execute(text("UPDATE corpus.documents SET retrieved_at = now()"))
     _case_chunk(eng, USER_A, CASE_A, DOC_A)
-    # Precedent search runs under the all-zero PUBLIC user; a chunk stored under it must not
-    # come back either.
-    _case_chunk(eng, PUBLIC.user_id, CASE_B, uuid.uuid4())
+    # A's chunk under B's case id too: scope is user AND case, so B's own case must not bring it.
+    _case_chunk(eng, USER_A, CASE_B, uuid.uuid4())
     build(eng)
     yield eng
     with eng.begin() as conn:
@@ -201,6 +200,28 @@ def test_a_section_filter_with_the_marker_section_finds_nothing(client: TestClie
     r = client.post("/ai/v1/precedents/search", json=body_, headers=AUTH)
     assert r.status_code == 200, r.text
     assert r.json()["hits"] == []
+
+
+def test_precedent_search_never_searches_a_case(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Precedent search passes retrieval a scope with no cases, so ai.case_chunks never
+    contributes. This fails if search ever widens that scope or keeps a case passage."""
+    seen: list[tuple[Scope, list[str]]] = []
+
+    def spy(conn: Any, question: str, scope_: Scope, *args: Any, **kw: Any) -> Any:
+        found = retrieve(conn, question, scope_, *args, **kw)
+        seen.append((scope_, [e["origin"] for e in found.dense + found.sparse]))
+        return found
+
+    monkeypatch.setattr(search_module, "retrieve", spy)
+    body_ = {"requestId": str(uuid.uuid4()), "query": f"{MARKER} zephyr quarantine bail"}
+    r = client.post("/ai/v1/precedents/search", json=body_, headers=AUTH)
+    assert r.status_code == 200, r.text
+    assert seen  # the spy did see the search
+    for scope_, origins in seen:
+        assert scope_.allowed_case_ids == ()
+        assert origins and set(origins) == {"corpus"}
 
 
 def test_a_case_document_has_no_relationships(client: TestClient) -> None:
