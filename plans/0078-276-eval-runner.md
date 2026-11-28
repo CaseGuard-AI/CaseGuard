@@ -1,4 +1,4 @@
-> **Status:** In review · **Issue:** [#276](https://github.com/CaseGuard-AI/CaseGuard/issues/276)
+> **Status:** Done · **Issue:** [#276](https://github.com/CaseGuard-AI/CaseGuard/issues/276) · **PR:** [#279](https://github.com/CaseGuard-AI/CaseGuard/pull/279)
 
 # #276: the deterministic eval runner (B0/B1/B2)
 

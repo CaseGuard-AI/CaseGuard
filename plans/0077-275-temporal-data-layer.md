@@ -1,4 +1,4 @@
-> **Status:** In review · **Issue:** [#275](https://github.com/CaseGuard-AI/CaseGuard/issues/275)
+> **Status:** Done · **Issue:** [#275](https://github.com/CaseGuard-AI/CaseGuard/issues/275) · **PR:** [#277](https://github.com/CaseGuard-AI/CaseGuard/pull/277)
 
 # #275: the temporal (b) data layer
 
