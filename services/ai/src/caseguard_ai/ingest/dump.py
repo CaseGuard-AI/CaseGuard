@@ -19,7 +19,7 @@ needs no client binary matching the server, and it runs as ``caseguard_ai``, whi
 ADR-0002 roles intact.
 
 A restore **replaces** the local corpus, never merges: it checks the checksum, refuses another
-Alembic revision or a different table layout, shows what is loaded now, asks, and then truncates
+Alembic revision (except the newer-code pairs in ``SAFE_RESTORE_PAIRS``) or a different table layout, shows what is loaded now, asks, and then truncates
 and copies in one transaction. ``pnpm data:pull --dump`` (``ingest/pull.py``) drives it.
 """
 
@@ -282,9 +282,27 @@ def verify_dump(dump_dir: Path) -> Manifest:
     return manifest
 
 
+# (dump revision, database revision) pairs a restore may cross: the newer migrations add only
+# tables a dump never holds, so the dumped tables are the same. 0002 adds corpus.graph_* (rebuilt
+# by ai:graph-build), 0003 adds ai.ingestions (uploaded case documents), and 0004 adds
+# corpus.amendment_events and corpus.section_versions (loaded from the curation YAML). Add a pair
+# only after reading the migration; the column check below still runs for every dumped table.
+# notebooks/colab-ai-service.ipynb relies on this list too.
+SAFE_RESTORE_PAIRS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("0001", "0002"),
+        ("0001", "0003"),
+        ("0002", "0003"),
+        ("0001", "0004"),
+        ("0002", "0004"),
+        ("0003", "0004"),
+    }
+)
+
+
 def _check_restorable(conn: Connection, manifest: Manifest) -> None:
     local = alembic_revision(conn)
-    if local != manifest.revision:
+    if local != manifest.revision and (manifest.revision, local) not in SAFE_RESTORE_PAIRS:
         raise DumpRefused(
             f"the dump was made at Alembic revision {manifest.revision}, but this database is at "
             f"{local or 'none'}. Run pnpm db:migrate:ai (or check out the matching code) first."
