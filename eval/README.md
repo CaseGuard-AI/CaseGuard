@@ -35,6 +35,8 @@ pnpm eval:run -- --baseline B2 --language roman_ur      # ... and their Roman-Ur
 pnpm eval:run -- compare-lang eval/runs/<english>.json eval/runs/<...>-B2-ur.json
 ```
 
+To compare a few rows without running the whole English set, pick them by id: `--ids dev-008,dev-017,dev-019` (applied before `--language` and `--limit`; an unknown id is refused). The run file records them under `testset.ids`.
+
 `--language ur` or `--language roman_ur` runs only the rows that have that phrasing (the `urdu` / `roman_urdu` fields, 15 rows across both splits today), asked in that language. The question goes through the PRD §8.3 flow: it's translated to English (prompt `translate-v1`), the sparse search and reranker read the English, the dense search embeds the original, and the answer uses `answer-v2`, whose English claims the trust layer checks. The run file is named `...-<baseline>-<language>.json`. It records `config.language` and the `translate` prompt, and each question keeps its English `translation`. `--limit` counts the rows that have the phrasing. A B0 language run isn't translated (B0 retrieves nothing), and its prose citations are only read from English patterns, so use B1 or B2 for FR-LANG-1.
 
 `compare-lang <english run> <urdu run>` is the FR-LANG-1 check. For each question of the Urdu run it prints `match` when the cited `{act, section}` set is the same as in the English run, `differs` when it isn't, `error` when either run errored on that row, and `not in the English run` when the row is missing. The last line is `matched M/N`. Notes flag runs that differ in baseline, commit or corpus, or a first run that isn't English. Both runs should use the same baseline, commit and corpus.

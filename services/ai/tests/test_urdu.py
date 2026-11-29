@@ -436,6 +436,46 @@ def test_cmd_run_asks_only_the_rows_with_that_phrasing(tmp_path: Any) -> None:
     assert ROW_UR["roman_urdu"] in call[-1]["content"]
 
 
+def test_cmd_run_ids_picks_those_rows_and_refuses_unknown_ones(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from caseguard_ai.eval import run as ev
+    from tests.test_eval_run import ROW_302, FakeSettings, NoEngine
+
+    root = tmp_path / "testset"
+    root.mkdir()
+    (root / "dev.jsonl").write_text(
+        json.dumps(ROW_302) + "\n" + json.dumps(ROW_UR, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+    def build(config: Any, providers: Any) -> tuple[Any, Any]:
+        gateway = FakeGateway(lambda _m: "ANSWER:\nSection 302 of the Pakistan Penal Code.")
+        return (
+            ev.Pipeline(
+                NoEngine(), gateway, FakeEmbedder(), FakeReranker(), StubSupportChecker(), config
+            ),
+            FakeSettings(),
+        )
+
+    out = tmp_path / "runs"
+    ids = ROW_UR["id"]
+    args = ev.parse_args(["--baseline", "B0", "--ids", f"{ids}, {ids}", "--out", str(out)])
+    assert args.ids == [ids]
+    assert ev.cmd_run(args, build=build, root=root) == 0
+    (path,) = out.glob("*-B0.json")
+    run = json.loads(path.read_text(encoding="utf-8"))
+    assert [q["id"] for q in run["questions"]] == [ids]  # asked in English: no --language
+    assert run["testset"]["ids"] == [ids]
+
+    bad = ev.parse_args(["--baseline", "B0", "--ids", "dev-999", "--out", str(out)])
+    assert ev.cmd_run(bad, build=build, root=root) != 0
+    assert "dev-999" in capsys.readouterr().err
+    assert ev.parse_args([]).ids is None
+    with pytest.raises(SystemExit):
+        ev.parse_args(["--ids", " , "])
+
+
 def _lang_run(language: str | None, cited: dict[str, list[tuple[str, str]]]) -> dict[str, Any]:
     return {
         "config": {"baseline": "B2", **({"language": language} if language else {})},

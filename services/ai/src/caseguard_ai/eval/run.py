@@ -608,6 +608,7 @@ def build_run(
     allowed_providers: list[str] | None,
     limit: int | None,
     scores: list[dict[str, Any]],
+    ids: list[str] | None = None,
 ) -> dict[str, Any]:
     observed = sorted({s["model"] for s in scores if s["model"]})
     return {
@@ -615,7 +616,7 @@ def build_run(
         "started_at": started.isoformat(),
         "finished_at": finished.isoformat(),
         "config": config | {"observed_generation_models": observed},
-        "testset": testset | {"questions": len(scores), "limit": limit},
+        "testset": testset | {"questions": len(scores), "limit": limit, "ids": ids},
         "corpus": corpus,
         "code": git,
         "allowed_providers": allowed_providers,
@@ -764,6 +765,13 @@ def _positive(value: str) -> int:
     return n
 
 
+def _ids(value: str) -> list[str]:
+    ids = list(dict.fromkeys(v.strip() for v in value.split(",") if v.strip()))
+    if not ids:
+        raise argparse.ArgumentTypeError("at least one question id")
+    return ids
+
+
 def _providers(value: str) -> list[str]:
     ids = [v.strip() for v in value.split(",") if v.strip()]
     if not ids:
@@ -830,6 +838,12 @@ def cmd_run(
     build = build or _build_pipeline
     path, rows = load_rows(args.heldout, root)
     language = getattr(args, "language", None)
+    ids = getattr(args, "ids", None)
+    if ids:
+        unknown = sorted(set(ids) - {r["id"] for r in rows})
+        if unknown:
+            return _fail(f"no such question in {path.name}: {', '.join(unknown)}", [])
+        rows = [r for r in rows if r["id"] in ids]
     if language:
         rows = [r for r in rows if r.get(PHRASINGS[language])]
     if args.limit is not None:
@@ -884,6 +898,7 @@ def cmd_run(
             allowed_providers=args.providers,
             limit=args.limit,
             scores=scores,
+            ids=ids,
         )
         out = write_run(Path(args.out), run)
         written.append(out)
@@ -951,6 +966,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--baseline", choices=[*BASELINES, "all"], default="B2")
     parser.add_argument(
         "--limit", type=_positive, default=None, help="only the first N questions (N >= 1)"
+    )
+    parser.add_argument(
+        "--ids",
+        type=_ids,
+        default=None,
+        help="only these question ids, comma-separated (applied before --language and --limit)",
     )
     parser.add_argument(
         "--heldout",
