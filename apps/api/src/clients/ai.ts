@@ -50,6 +50,29 @@ export interface Citation {
   quote?: string;
   quoteLanguage?: Language;
   verification: Verification;
+  /** Statute citations only: what the curated history knows on the answer's date (#283). */
+  temporal?: CitationTemporal;
+}
+
+/** ai.v1 TemporalAmendment: one recorded amendment event (FR-TEMP-2). */
+export interface TemporalAmendment {
+  changeType: "amend" | "substitute" | "insert" | "omit" | "repeal";
+  amendingActTitle: string;
+  commencementDate?: string;
+  sourceUrl: string;
+}
+
+/** ai.v1 CitationTemporal (FR-TEMP-5, FR-TEMP-6, PRD §10.4). Deterministic, never from a model. */
+export interface CitationTemporal {
+  status: "in_force" | "before_coverage" | "not_in_force" | "not_curated";
+  curated: boolean;
+  historical: boolean;
+  asOf?: string;
+  validFrom?: string;
+  validTo?: string;
+  coverageFrom?: string;
+  amendmentsSince: TemporalAmendment[];
+  message: string;
 }
 
 export interface Answer {

@@ -381,6 +381,46 @@ describe.skipIf(!url)("conversations (api.v1 /conversations*)", () => {
       expect(rows).toEqual([{ as_of_note: note }]);
     });
 
+    it("stores and returns each citation's temporal block as services/ai wrote it (#283)", async () => {
+      const temporal = {
+        status: "in_force",
+        curated: true,
+        historical: true,
+        asOf: "2003-01-01",
+        validFrom: "2001-07-01",
+        validTo: "2005-01-01",
+        coverageFrom: "2001-07-01",
+        amendmentsSince: [
+          {
+            changeType: "substitute",
+            amendingActTitle: "Fictional Widgets (Amendment) Act 2005",
+            commencementDate: "2005-01-01",
+            sourceUrl: "https://example.invalid/fwa-2005",
+          },
+        ],
+        message: "FWA s. 3 as of 2003-01-01: version from 2001-07-01, in force until 2005-01-01",
+      } as const;
+      respond = async (req) => {
+        const answer = verifiedAnswer(req);
+        return { ...answer, citations: [{ ...answer.citations[0]!, temporal }] };
+      };
+      const id = await newConversation();
+      const res = await ask(id, { question: "What governs bail?", lawAsOf: "2003-01-01" });
+      expect(res.status).toBe(201);
+      expectContract(res, "post", "/conversations/{conversationId}/messages");
+      expect(res.body.citations[0].temporal).toEqual(temporal);
+
+      const conv = await as(alice.token).get(`/conversations/${id}`);
+      expectContract(conv, "get", "/conversations/{conversationId}");
+      expect(conv.body.messages[1].citations[0].temporal).toEqual(temporal);
+    });
+
+    it("a citation without a temporal block is passed on without one", async () => {
+      const res = await ask(await newConversation());
+      expect(res.status).toBe(201);
+      expect(res.body.citations[0]).not.toHaveProperty("temporal");
+    });
+
     it("an answer without a date carries no note", async () => {
       const res = await ask(await newConversation());
       expect(res.status).toBe(201);
@@ -414,6 +454,14 @@ describe.skipIf(!url)("conversations (api.v1 /conversations*)", () => {
           const answer = verifiedAnswer(req) as unknown as { citations: object[] };
           answer.citations = [{ id: CITATION_ID, sourceId: SOURCE_ID, claim: "x" }];
           return answer;
+        },
+      ],
+      [
+        "a citation's temporal block is malformed (FR-TEMP-6)",
+        async (req) => {
+          const answer = verifiedAnswer(req);
+          const temporal = { status: "historical", curated: true };
+          return { ...answer, citations: [{ ...answer.citations[0]!, temporal }] };
         },
       ],
       [

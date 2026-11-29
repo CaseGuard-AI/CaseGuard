@@ -22,6 +22,25 @@ import {
 
 export const languageSchema = z.enum(["en", "ur", "roman_ur"]);
 
+// #283, FR-TEMP-6: a statute citation's as-of block. It decides the badge the user sees, so the
+// fields that badge reads are checked; the block is passed through as services/ai wrote it.
+export const citationTemporalSchema = z.looseObject({
+  status: z.enum(["in_force", "before_coverage", "not_in_force", "not_curated"]),
+  curated: z.boolean(),
+  historical: z.boolean(),
+  asOf: z.iso.date().optional(),
+  validFrom: z.iso.date().optional(),
+  validTo: z.iso.date().optional(),
+  amendmentsSince: z.array(
+    z.looseObject({
+      changeType: z.enum(["amend", "substitute", "insert", "omit", "repeal"]),
+      amendingActTitle: z.string(),
+      sourceUrl: z.string(),
+    }),
+  ),
+  message: z.string().max(500),
+});
+
 // FR-RES-6, FR-TRUST-4: every citation carries exactly one stored verification status.
 export const citationSchema = z.looseObject({
   id: z.uuid(),
@@ -32,6 +51,7 @@ export const citationSchema = z.looseObject({
     flags: z.array(z.string()),
     lastVerifiedAt: z.string(),
   }),
+  temporal: citationTemporalSchema.optional(),
 });
 
 export const answerSchema = z.object({
