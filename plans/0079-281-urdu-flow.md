@@ -1,4 +1,4 @@
-> **Status:** In review · **Issue:** [#281](https://github.com/CaseGuard-AI/CaseGuard/issues/281)
+> **Status:** Done · **Issue:** [#281](https://github.com/CaseGuard-AI/CaseGuard/issues/281) · **PR:** [#282](https://github.com/CaseGuard-AI/CaseGuard/pull/282)
 
 # #281: the Urdu / Roman-Urdu Q&A flow (PRD §8.3, FR-LANG-1)
 

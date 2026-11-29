@@ -1,4 +1,4 @@
-> **Status:** In review · **Issue:** [#283](https://github.com/CaseGuard-AI/CaseGuard/issues/283)
+> **Status:** Done · **Issue:** [#283](https://github.com/CaseGuard-AI/CaseGuard/issues/283) · **PR:** [#284](https://github.com/CaseGuard-AI/CaseGuard/pull/284)
 
 # #283: temporal wiring (as-of answers and the coverage badge)
 
