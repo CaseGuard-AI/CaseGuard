@@ -162,6 +162,50 @@ def test_revision_mismatch_is_refused_and_leaves_the_corpus(engine: Engine, tmp_
 
 
 @needs_db
+def test_a_dump_from_an_older_safe_revision_restores(engine: Engine, tmp_path: Path) -> None:
+    # #294: a 0003 dump restores into a database at 0004, which adds only undumped tables.
+    from caseguard_ai.ingest.dump import SAFE_RESTORE_PAIRS, alembic_revision
+
+    with engine.connect() as conn:
+        local = alembic_revision(conn)
+    older = next((d for d, db in SAFE_RESTORE_PAIRS if db == local), None)
+    if older is None:
+        pytest.skip(f"no safe older revision listed for {local}")
+    build_dump(engine, tmp_path)
+    before = _rows(engine)
+    data = json.loads((tmp_path / MANIFEST_FILE).read_text())
+    data["alembic_revision"] = older
+    (tmp_path / MANIFEST_FILE).write_text(json.dumps(data))
+    _empty(engine)
+    assert restore_dump(engine, tmp_path, confirm=yes) is not None
+    assert _rows(engine) == before
+    with engine.connect() as conn:
+        assert alembic_revision(conn) == local  # the database keeps its own revision
+
+
+@needs_db
+def test_a_newer_dump_is_refused_even_across_a_safe_pair(engine: Engine, tmp_path: Path) -> None:
+    from caseguard_ai.ingest.dump import SAFE_RESTORE_PAIRS, alembic_revision
+
+    with engine.connect() as conn:
+        local = alembic_revision(conn)
+    newer = next((db for d, db in SAFE_RESTORE_PAIRS if d == local), "9999")
+    build_dump(engine, tmp_path)
+    data = json.loads((tmp_path / MANIFEST_FILE).read_text())
+    data["alembic_revision"] = newer
+    (tmp_path / MANIFEST_FILE).write_text(json.dumps(data))
+    with pytest.raises(DumpRefused, match=f"revision {newer}"):
+        restore_dump(engine, tmp_path, confirm=yes)
+
+
+def test_safe_restore_pairs_only_go_forward() -> None:
+    from caseguard_ai.ingest.dump import SAFE_RESTORE_PAIRS
+
+    assert all(dump < db for dump, db in SAFE_RESTORE_PAIRS)
+    assert ("0003", "0004") in SAFE_RESTORE_PAIRS
+
+
+@needs_db
 def test_tampered_dump_is_refused(engine: Engine, tmp_path: Path) -> None:
     build_dump(engine, tmp_path)
     with (tmp_path / DUMP_FILE).open("ab") as fh:

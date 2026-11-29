@@ -5,8 +5,9 @@
 
 1. Download ``dumps/<folder>/`` from ``HF_CORPUS_REPO`` into the Hugging Face cache, or use a local
    folder (``--from``) holding ``manifest.json`` and ``corpus.dump``.
-2. Check the SHA-256, and **refuse** a dump from another Alembic revision: run
-   ``pnpm db:migrate:ai`` first.
+2. Check the SHA-256, and **refuse** a dump from another Alembic revision (run
+   ``pnpm db:migrate:ai`` first), unless the pair is in ``dump.SAFE_RESTORE_PAIRS``: an older dump
+   whose newer migrations add only tables a dump never holds.
 3. Show the corpus loaded now next to the incoming one, and ask.
 4. Truncate ``corpus`` and restore, in one transaction. ``app`` and ``ai`` are never touched.
 
