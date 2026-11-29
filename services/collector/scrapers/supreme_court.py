@@ -1,6 +1,6 @@
 """Supreme Court of Pakistan.
 
-STATUS: needs_probe. Read this before you trust anything it produces.
+STATUS: blocked_by_site (#17: HTTP 403 from a home network, 2026-11-29). Ships disabled.
 ---------------------------------------------------------------------
 What was verified:
   * Judgment PDFs are served from https://scp.gov.pk/files/judgments/<CASE>.pdf

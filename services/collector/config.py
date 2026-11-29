@@ -57,6 +57,8 @@ class SourceConfig:
         "verified"        structure confirmed against the live site (see README)
         "needs_probe"     site blocked automated inspection; run `--probe` first
         "blocked_by_robots"  robots.txt disallows; scraper ships disabled
+        "blocked_by_site"    the site refuses automated requests (bot protection, HTTP 403)
+                             even from a home network; scraper ships disabled
 
     requires_permission:
         True  -> refuses to run unless --i-have-permission is passed AND
@@ -122,14 +124,15 @@ SOURCES: dict[str, SourceConfig] = {
         name="Supreme Court of Pakistan",
         base_url="https://www.supremecourt.gov.pk",
         enabled_by_default=False,
-        status="needs_probe",
+        status="blocked_by_site",
         min_delay_seconds=4.0,
         notes=(
-            "Sits behind bot protection that rejected inspection from a "
-            "datacentre IP. Judgment PDFs are served from "
-            "https://scp.gov.pk/files/judgments/<CASE>.pdf . Run "
-            "`python main.py --source supreme_court --probe` from your own "
-            "network before trusting the parser."
+            "Bot protection refuses automated requests. The 2026-11-29 probe from "
+            "a home network got HTTP 403 on robots.txt and on all four endpoints "
+            "(#17). Judgment PDFs are served from "
+            "https://scp.gov.pk/files/judgments/<CASE>.pdf . Ships disabled; don't "
+            "work around the block. Use it only with the court's permission or an "
+            "official feed."
         ),
     ),
     "lahore_high_court": SourceConfig(

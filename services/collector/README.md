@@ -36,20 +36,20 @@ Checked: 16 September 2026.
 | **Pakistan Code** `pakistancode.gov.pk` | ✅ `verified` | Server-rendered HTML. Alphabetical index at `/english/LGu0xAD?alp=<A-Z>&page=<n>&action=<inactive\|active\|null\|notactive>`; also `/english/LGu0xBD.php` (chronological) and `/english/LGu0xVD.php` (category). Detail links are opaque tokens ending `-sg-jjj…`. Statute text lives **only** in a PDF at `/pdffiles/administrator<hash>.pdf`, embedded via ViewerJS. Metadata is a pipe-delimited line: `General Laws \| XVIII of 1999 \| Promulgation Date: September 24 1999. \| Archive 0 \| Under Review` | CSS class names (the parser deliberately does not use them) |
 | **Sindh High Court** `caselaw.shc.gov.pk` | ✅ `verified` | Plain HTML tables. Judge index at `/caselaw/public/rpt-afr` links to per-judge tables at `/caselaw/public/reported-judgements-detail-all/<judge_id>/{-1\|AFR/AFR}` — **~70,000 judgments across 33 sitting judges**, each row carrying citation, case no./type/year, parties with roles, bench, judges, order date, head-note, attached cases and connected SCP status, plus a direct file link at `/caselaw/download-file.php?doc=<token>`. Sibling reports: `rpt-benchwise`, `rpt-cat-judgement`, `rpt-sbdb-cons`, `rpt-jo` | Keyword/advance search forms (`pview.php?rpt=search`). Not needed — the judge index already reaches the whole corpus |
 | **Federal Shariat Court** `federalshariatcourt.gov.pk` | ✅ `verified` (leading cases) | Reachable, responds normally. Judgment PDFs served directly from `/Judgments/<name>.pdf` with the petition number in the filename (separators are inconsistent: `S.P.NO.36-L-1992.pdf`, `Shariat Petition No. 29 - I - of 1993.pdf`). Leading-judgements table at `/en/leading-judgements/` (≈`?p=209`): S.No. \| Title \| Reference with Date of Decision \| Download — ~70 landmark cases back to 1980, several with `PLD-2023 FSC-301`-style citations | Paging/filter parameters of the bulk `/judgement.php` CFMS listing (reported 25,000+ judgments). Read with a plain GET only — see §10 |
-| **Supreme Court** `supremecourt.gov.pk`, `scp.gov.pk` | ⚠️ `needs_probe` | Judgment PDFs are served from `https://scp.gov.pk/files/judgments/<CASE>.pdf` (case number in the filename, e.g. `C.P._3451_2017.pdf`). Endpoints `/latest-judgements/`, `/judgement-search/`, `/cause-list-search/`, `/online-case-status/` exist. `scp.gov.pk/JudgmentSearch.aspx` is ASP.NET WebForms, so any search POST needs `__VIEWSTATE`/`__EVENTVALIDATION` scraped from a prior GET | **Everything about the DOM.** Both domains returned bot-protection challenges to automated requests. Run `--probe` from your own network before trusting the parser |
+| **Supreme Court** `supremecourt.gov.pk`, `scp.gov.pk` | ⛔ `blocked_by_site` | Judgment PDFs are served from `https://scp.gov.pk/files/judgments/<CASE>.pdf` (case number in the filename, e.g. `C.P._3451_2017.pdf`). Endpoints `/latest-judgements/`, `/judgement-search/`, `/cause-list-search/`, `/online-case-status/` exist. `scp.gov.pk/JudgmentSearch.aspx` is ASP.NET WebForms, so any search POST needs `__VIEWSTATE`/`__EVENTVALIDATION` scraped from a prior GET | **Nothing: the site refuses automated access.** The probe on 2026-11-29 (#17), run from a home network, got **HTTP 403** on `robots.txt` and on all four endpoints. The bot protection blocks automated clients outright, not just datacentre IPs. Ships disabled, and we don't work around the block (§9). It needs the court's permission or an official feed |
 | **Lahore High Court** `lhc.gov.pk`, `data.lhc.gov.pk` | ⛔ `blocked_by_robots` | Collections exist under `/reported_judgments/…` (`judgments_approved_for_reporting`, `…_by_former_judges`, `green_bench_orders`) with an AJAX backend at `/dynamic/approved_judgments_result_new.php?year=<yyyy>`; Rules & Orders volumes at `/rules_and_orders` | Nothing was fetched. **robots.txt disallows automated access**, and the site carries an explicit notice that its content may not be downloaded without prior permission. Ships disabled — see §9 |
 
 ### Why Sindh High Court replaced Lahore High Court in the MVP
 
 The brief asked for Pakistan Code + Supreme Court + Lahore High Court. LHC is
-off the table without permission, and SCP could not be inspected. SHC was
+off the table without permission, and SCP refuses automated access (HTTP 403 even from a home network, #17). SHC was
 substituted because it is reachable *and* publishes the richest free case
 metadata of any Pakistani court portal. The MVP is therefore:
 
 1. **Pakistan Code** — statutes (working end to end)
 2. **Sindh High Court** — judgments (working end to end, ~70k reachable)
 3. **Federal Shariat Court** — judgments (working end to end for leading cases)
-4. **Supreme Court** — judgments (scaffolded, needs one probe from your network)
+4. **Supreme Court** — judgments (scaffolded; blocked by the site, ships disabled, #17)
 
 Three working court/statute sources instead of the one the brief could have
 produced, and none of them required ignoring a robots.txt.
@@ -132,7 +132,7 @@ python main.py --list-bootstrap
 python main.py --bootstrap pakistan_laws --limit 50
 python main.py --bootstrap-compare pakistan_laws        # is your crawl complete?
 
-# Supreme Court: probe first, from your own network
+# Supreme Court: blocked by the site (#17); the probe is kept for a re-check
 python main.py --source supreme_court --probe
 python main.py --source supreme_court --ingest-dir ./manual_pdfs   # hand-downloaded PDFs
 
