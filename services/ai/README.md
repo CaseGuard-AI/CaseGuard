@@ -203,7 +203,7 @@ pnpm data:pull -- --dump latest|<date>[-N]|eval-frozen-N [--from DIR] [--yes]  #
 - **Load:** `pnpm temporal:load [-- FILE ...]` (default `services/ai/temporal/*.yaml`; `--check` validates without a database), then `pnpm ai:graph-build` for the `AMENDS`/`SUBSTITUTES`/`INSERTS`/`OMITS`/`REPEALS` edges. Idempotent; a file that drops a recorded version is refused.
 - **Query:** `temporal/store.py:as_of(conn, act, section_id, date)` gives the version in force, its period and the amendments since, or `not_curated` / `before_coverage` / `not_in_force`, never the current text for an uncovered date. `pnpm temporal:as-of -- FWA 3 2004-01-01`.
 - **Not in the corpus dump:** the curation YAML in git is the source. Reload after a restore.
-- The format and how to check a real history: [docs/engineering/temporal-curation.md](../../docs/engineering/temporal-curation.md). Wiring into answers and the UI is a later issue.
+- The format and how to check a real history: [docs/engineering/temporal-curation.md](../../docs/engineering/temporal-curation.md). Answers use it (#283): `temporal/lookup.py` looks up every cited statute section on the "law as of" date (or today), a historical version replaces the passage text before generation, and each statute citation carries a deterministic `temporal` block that the UI shows as a badge.
 
 ## Drafting (#212)
 

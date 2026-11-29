@@ -23,10 +23,20 @@
   answers stay on ``answer-v1``. The trace's ``models`` keeps the original question, its
   detected language, the translation and the prompt version: the audit record of both
   versions that §8.3 step 2 asks for. English questions store no question text, as before.
+- **Law as of a date** (FR-RES-11, FR-TEMP-5/6, PRD §10.4, #283). Each statute passage's
+  section is looked up in the curated history (``temporal.lookup``, a fixed few queries per
+  answer) on ``law_as_of``, or today without one. When a curated version other than the
+  current one was in force on that date, its text replaces the passage's before generation, so
+  the model quotes, and the existence check verifies, the law as it stood. Several chunks of
+  one such section become one passage. Otherwise (current version, before the recorded
+  history, not in force, not curated) the current text stays and is never called historical.
+  Each statute citation stores the deterministic ``temporal`` block, and the trace's
+  ``models.temporal`` lists the lookups (ids, dates and outcomes, no text).
 """
 
 from __future__ import annotations
 
+import dataclasses
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -47,6 +57,7 @@ from caseguard_ai.research.prompts import answer_v2 as prompt_v2
 from caseguard_ai.research.prompts import translate_v1
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval, Scope, retrieve
 from caseguard_ai.retrieval.reranker import Reranker
+from caseguard_ai.temporal.lookup import Coverage, coverage_for, section_key
 from caseguard_ai.trust.status import VERIFIER_VERSION
 from caseguard_ai.trust.support import SupportChecker
 from caseguard_ai.trust.verify import passage_heading, quote_languages, tidy, verify_markers
@@ -56,20 +67,23 @@ UNANSWERABLE_TEXT = (
     "The sources in the corpus do not answer this question, so no answer is given. "
     "Try rephrasing it, or name the statute or section you mean."
 )
-# What a "law as of" date changed (FR-RES-11), in the answer's language. Statutes are not
-# versioned yet (FR-TEMP-* is a later module), so the note says the text is the current one.
+# What a "law as of" date changed (FR-RES-11), in the answer's language. Sections with a
+# curated history are quoted as they stood on the date (#283); each citation says which.
 AS_OF_NOTES = {
     "en": (
-        "Law as of {d}: judgments decided after this date were left out. Statute text is the "
-        "current version, because historical versions are not curated yet."
+        "Law as of {d}: judgments decided after this date were left out. Statute sections "
+        "with a recorded history are quoted as they stood on that date; other statute text is "
+        "the current version. Each citation says which."
     ),
     "ur": (
-        "{d} تک کا قانون: اس تاریخ کے بعد کے فیصلے شامل نہیں کیے گئے۔ قوانین کا متن موجودہ "
-        "ہے، کیونکہ پرانے ورژن ابھی مرتب نہیں کیے گئے۔"
+        "{d} تک کا قانون: اس تاریخ کے بعد کے فیصلے شامل نہیں کیے گئے۔ جن دفعات کی تاریخ "
+        "ریکارڈ ہے ان کا متن اس تاریخ کے مطابق ہے؛ باقی قوانین کا متن موجودہ ہے۔ ہر حوالہ "
+        "بتاتا ہے کہ کون سا متن ہے۔"
     ),
     "roman_ur": (
-        "{d} tak ka qanoon: is tareekh ke baad ke faislay shamil nahin kiye gaye. Qawaneen ka "
-        "matan maujooda version hai, kyunke purane versions abhi murattab nahin kiye gaye."
+        "{d} tak ka qanoon: is tareekh ke baad ke faislay shamil nahin kiye gaye. Jin dafaat "
+        "ki tareekh record hai un ka matan is tareekh ke mutabiq hai; baqi qawaneen ka matan "
+        "maujooda version hai. Har hawala batata hai ke kaun sa matan hai."
     ),
 }
 
@@ -91,15 +105,50 @@ class Question:
     generation_override: ProviderConfig | None = None
 
 
+def _heading(p: Passage, coverage: dict[uuid.UUID, Coverage]) -> str:
+    """The passage's heading, plus the version when its text is a historical one."""
+    heading = passage_heading(p)
+    c = coverage.get(p.chunk_id)
+    if c is not None and c.historical and c.as_of.version is not None:
+        v = c.as_of.version
+        heading += f" (text in force on {c.as_of.on}: version of {v.valid_from} to {v.valid_to})"
+    return heading
+
+
+def as_of_text(found: Retrieval, coverage: dict[uuid.UUID, Coverage]) -> Retrieval:
+    """``found`` with each historical section's passage text replaced by the version in force
+    on the date (FR-TEMP-5). Later chunks of a replaced section are dropped: the version is the
+    whole section, so it is shown once. Everything else is kept as retrieved."""
+    if not any(c.historical for c in coverage.values()):
+        return found
+    passages: list[Passage] = []
+    seen: set[tuple[str, str]] = set()
+    for p in found.passages:
+        c = coverage.get(p.chunk_id)
+        if c is None or not c.historical or c.as_of.version is None:
+            passages.append(p)
+            continue
+        key = (c.as_of.act_code, section_key(c.as_of.section_id))
+        if key in seen:
+            continue
+        seen.add(key)
+        passages.append(dataclasses.replace(p, text=c.as_of.version.text))
+    return dataclasses.replace(found, passages=passages)
+
+
 def _messages(
-    q: Question, passages: list[Passage], language: str, english: str | None
+    q: Question,
+    passages: list[Passage],
+    language: str,
+    english: str | None,
+    coverage: dict[uuid.UUID, Coverage] | None = None,
 ) -> list[dict[str, str]]:
     localised = language != lang.EN
     system = prompt_v2.SYSTEM if localised else prompt.SYSTEM
     messages = [{"role": "system", "content": system}]
     for role, content in q.history[-HISTORY_TURNS:]:
         messages.append({"role": role, "content": content})
-    numbered = [(passage_heading(p), p.text) for p in passages]
+    numbered = [(_heading(p, coverage or {}), p.text) for p in passages]
     if localised:
         body = prompt_v2.user_message(q.question, numbered, language, english)
     else:
@@ -144,6 +193,13 @@ class Generated:
     models: dict[str, Any]
     language: str  # the answer's language
     translation: str | None = None  # the question in English, when it was translated
+    # Each statute passage's curated history on the date, by chunk id (#283).
+    coverage: dict[uuid.UUID, Coverage] = field(default_factory=dict)
+
+    @property
+    def temporal(self) -> dict[uuid.UUID, dict[str, Any]]:
+        """The citations' ``temporal`` blocks, by chunk id."""
+        return {chunk: c.block() for chunk, c in self.coverage.items()}
 
     @property
     def numbered(self) -> dict[int, Passage]:
@@ -235,6 +291,8 @@ def generate(
             rerank=config.rerank,
             dense_question=q.question if english else None,
         )
+        coverage = coverage_for(conn, found.passages, q.law_as_of)
+    found = as_of_text(found, coverage)
     passages = found.passages
     localised = language != lang.EN
     models = {
@@ -251,6 +309,10 @@ def generate(
     if localised:
         models["language"] = language
     models |= translated
+    if coverage:
+        models["temporal"] = [
+            coverage[p.chunk_id].trace(p.chunk_id) for p in passages if p.chunk_id in coverage
+        ]
 
     reply = Reply(answerable=False)
     provider: str | None = None
@@ -258,7 +320,7 @@ def generate(
     if passages:
         result = gateway.chat(
             "generation",
-            _messages(q, passages, language, english),
+            _messages(q, passages, language, english, coverage),
             q.allowed_providers,
             override=q.generation_override,
         )
@@ -266,7 +328,7 @@ def generate(
         models["generation"] = result.model
         raw = result.text
         reply = parse_reply(result.text)
-    return Generated(found, reply, raw, provider, models, language, english)
+    return Generated(found, reply, raw, provider, models, language, english, coverage)
 
 
 def answer_question(
@@ -307,6 +369,7 @@ def answer_question(
             now=now,
             stale_days=stale_days,
             answer_language=language,
+            temporal=g.temporal,
         )
         new = verified.citations
         answerable = reply.answerable and bool(new)

@@ -17,6 +17,9 @@ from sqlalchemy import Connection, delete, insert, select
 from caseguard_ai.db.tables import answer_traces, citations, documents, verifications
 
 LANGUAGES = ("en", "ur", "roman_ur")  # ai.v1 Language
+# A statute citation's as-of block (#283) is written into ai.verifications.checks under this key
+# and read back as the citation's own ``temporal`` (ai.v1 CitationTemporal), not as a check.
+TEMPORAL_KEY = "temporal"
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,8 @@ def _iso(value: datetime) -> str:
 
 
 def _citation_dto(row: Any) -> dict[str, Any]:
+    checks = dict(row.checks)
+    temporal = checks.pop(TEMPORAL_KEY, None)
     out: dict[str, Any] = {
         "id": str(row.id),
         "sourceId": str(row.source_id),
@@ -95,9 +100,11 @@ def _citation_dto(row: Any) -> dict[str, Any]:
             "status": row.status,
             "flags": list(row.flags),
             "lastVerifiedAt": _iso(row.last_verified_at),
-            "checks": dict(row.checks),
+            "checks": checks,
         },
     }
+    if temporal:
+        out["temporal"] = temporal
     if row.locator:
         out["locator"] = row.locator
     if row.quote:

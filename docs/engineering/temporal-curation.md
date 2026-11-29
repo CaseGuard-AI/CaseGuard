@@ -100,4 +100,4 @@ The PRD candidates (PPC s.489-F and s.376, CrPC s.497 and s.154, CPC s.12 and O.
 ## Not covered yet
 
 - Record-time snapshots from collector re-runs (PRD §10.3).
-- Wiring `as_of` into answers, the API contract and the UI badge (§10.4). That is a later issue.
+- Real statute histories: none is loaded yet, so every real section is "current text only" until one is curated and checked (#268).

@@ -15,7 +15,7 @@ import { TrustBadge } from "@/components/trust-badge";
 import { dirOf, langOf } from "@/lib/language";
 import { useCitation, useSource } from "./queries";
 import type { Numbered } from "./sources-list";
-import { FlagChips, LastVerified } from "./trust-details";
+import { FlagChips, LastVerified, TemporalBadge } from "./trust-details";
 
 /** Only a web URL may become a link, so a `javascript:` value from upstream can never run. */
 export function safeUrl(url: string | undefined): string | undefined {
@@ -67,6 +67,7 @@ function PanelBody({ item }: { item: Numbered }) {
           <LastVerified at={verification.lastVerifiedAt} />
         </div>
         <FlagChips flags={verification.flags} />
+        <TemporalBadge temporal={citation.temporal} />
       </div>
 
       <div>

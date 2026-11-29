@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { TrustBadge } from "@/components/trust-badge";
 import { dirOf, langOf } from "@/lib/language";
 import { useCitation, useSource, type Citation } from "./queries";
+import { TemporalBadge } from "./trust-details";
 
 export type Numbered = { citation: Citation; n: number };
 
@@ -68,6 +69,7 @@ function SourceRow({ item, onOpen }: { item: Numbered; onOpen: () => void }) {
           <div className="pt-1">
             <TrustBadge status={citation.verification.status} />
           </div>
+          <TemporalBadge temporal={citation.temporal} />
         </div>
       </div>
     </button>

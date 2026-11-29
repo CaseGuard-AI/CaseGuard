@@ -29,7 +29,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, text
 
 from caseguard_ai.research.parse import Reply
-from caseguard_ai.research.store import NewCitation
+from caseguard_ai.research.store import TEMPORAL_KEY, NewCitation
 from caseguard_ai.retrieval.hybrid import CORPUS, Passage
 from caseguard_ai.trust import existence
 from caseguard_ai.trust.status import VERIFIER_VERSION, Support, decide, source_flags
@@ -74,11 +74,15 @@ def verify_citation(
     stale_days: int | None,
     support_claim: str | None = None,
     claim_language: str | None = None,
+    temporal: Mapping[str, Any] | None = None,
 ) -> NewCitation:
     """Run the checks for one claim citing one passage, and build its stored citation.
 
     ``support_claim`` is the text the support check reads instead of ``claim`` (the English
-    gloss of an Urdu claim); ``claim_language`` is recorded in the checks when given."""
+    gloss of an Urdu claim); ``claim_language`` is recorded in the checks when given.
+    ``temporal`` is the statute section's as-of block (``temporal.lookup``, #283): it decides
+    the currency check (§7.1 step 3), adds ``amended_since`` when the section changed after the
+    date, and is stored in the verification's checks (``TEMPORAL_KEY``)."""
     checked = existence.check(conn, passage, quote)
     # Support runs only after existence passed (FR-TRUST-9): a model never sees, and never
     # rescues, a citation the deterministic check already failed.
@@ -98,10 +102,18 @@ def verify_citation(
         now=now,
         stale_days=stale_days if passage.origin == CORPUS else None,
     )
+    currency = "unknown"
+    if temporal is not None:
+        if temporal.get("amendmentsSince"):
+            flags.append("amended_since")
+        if temporal.get("historical"):
+            currency = "historical"
+        elif temporal.get("status") == "in_force":
+            currency = "current"
     checks: dict[str, Any] = {
         "existence": "pass" if checked.passed else "fail",
         "support": support,
-        "currency": "unknown",
+        "currency": currency,
         "existence_reason": checked.reason,
     }
     if supported is not None:
@@ -114,6 +126,9 @@ def verify_citation(
         checks["claim_language"] = claim_language
         if support_claim:
             checks["claim_en"] = support_claim
+    if temporal is not None:
+        # Stored with the verification; research.store reads it back as Citation.temporal.
+        checks[TEMPORAL_KEY] = dict(temporal)
     return NewCitation(
         id=uuid.uuid4(),
         source_id=passage.document_id,
@@ -147,13 +162,15 @@ def verify_markers(
     now: datetime,
     stale_days: int | None,
     answer_language: str | None = None,
+    temporal: Mapping[uuid.UUID, Mapping[str, Any]] | None = None,
 ) -> Verified:
     """Check every marker of ``reply`` against the passages the model was shown.
 
     With ``answer_language`` set to ``ur`` or ``roman_ur``, a marker's English gloss is the
     claim the support check reads, when there is one, and each citation records
     ``checks.claim_language`` ("en" for the gloss, else the answer language). Without it, or
-    for "en", nothing changes."""
+    for "en", nothing changes. ``temporal`` maps a statute passage's chunk id to its as-of
+    block, which each citation of that passage carries."""
     localised = answer_language is not None and answer_language != "en"
     new: list[NewCitation] = []
     pieces: list[str] = []
@@ -179,6 +196,7 @@ def verify_markers(
             stale_days=stale_days,
             support_claim=gloss,
             claim_language=("en" if gloss else answer_language) if localised else None,
+            temporal=(temporal or {}).get(passage.chunk_id),
         )
         new.append(citation)
         pieces.append(f"[[c:{citation.id}]]")
