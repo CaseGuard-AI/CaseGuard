@@ -176,6 +176,14 @@
       "third_party_source": "فریقِ ثالث کا ماخذ",
       "headnote_only": "صرف ہیڈ نوٹ",
       "amended_since": "بعد میں ترمیم شدہ"
+    },
+    "temporal": {
+      "historyAvailable": "ترامیم کی تاریخ دستیاب ہے",
+      "versionAsOf": "{date} کا متن",
+      "notCurated": "صرف موجودہ متن؛ پرانے نسخے ریکارڈ نہیں",
+      "beforeCoverage": "{date} سے پہلے کا کوئی نسخہ ریکارڈ نہیں؛ موجودہ متن دکھایا گیا ہے",
+      "notInForce": "{date} کو نافذ نہیں تھی؛ موجودہ متن دکھایا گیا ہے",
+      "notInForceToday": "آج نافذ نہیں؛ موجودہ متن دکھایا گیا ہے"
     }
   },
   "Research": {

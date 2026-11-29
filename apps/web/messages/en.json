@@ -176,6 +176,14 @@
       "third_party_source": "Third-party source",
       "headnote_only": "Head-note only",
       "amended_since": "Amended since"
+    },
+    "temporal": {
+      "historyAvailable": "Version history available",
+      "versionAsOf": "Version as of {date}",
+      "notCurated": "Current text only; historical versions not recorded",
+      "beforeCoverage": "No version is recorded before {date}; the current text is shown",
+      "notInForce": "Not in force on {date}; the current text is shown",
+      "notInForceToday": "Not in force today; the current text is shown"
     }
   },
   "Research": {
