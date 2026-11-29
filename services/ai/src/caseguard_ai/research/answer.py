@@ -1,8 +1,9 @@
 """Answer a research question with checked, stored citations (#20, ai.v1 ``answerQuestion``).
 
-    retrieve (#19) → prompt with numbered passages → generation (gateway, allow-list only)
-      → parse [[p:N]] markers and quotes → existence check → support check (only if existence
-        passed) → status → one transaction:
+    detect language → translate (Urdu / Roman Urdu only, #281) → retrieve (#19) → prompt with
+      numbered passages → generation (gateway, allow-list only) → parse [[p:N]] markers, quotes
+      and English claims → existence check → support check (only if existence passed) →
+      status → one transaction:
         ai.answer_traces + ai.citations + ai.verifications → read the statuses back → response
 
 - **Fails closed.** A request whose allow-list has no configured generation provider is refused
@@ -12,7 +13,16 @@
 - **Statuses come from the store** (FR-TRUST-10): what the response shows is what was read back.
 - A marker that points at a passage number the model was not shown cannot be attributed to any
   source, so it is removed from the text and counted in the trace (``models.invalid_markers``).
-- Nothing here logs or stores the question text; the api keeps the audit record (FR-TRUST-12).
+- **Urdu and Roman Urdu** (PRD §8.3, FR-LANG-1, #281). The answer language is the caller's, or
+  else the one ``research.language.detect`` reads from the question. Whether the question is
+  translated depends on the question's own text: an Urdu or Roman-Urdu question is translated
+  to English (prompt ``translate-v1``, generation role), the sparse search and the reranker
+  read the English, and the dense search embeds the original (the embeddings are
+  multilingual). A caller who sets Urdu but types English needs no translation. A non-English
+  answer uses prompt ``answer-v2``, whose English claims the trust layer checks; English
+  answers stay on ``answer-v1``. The trace's ``models`` keeps the original question, its
+  detected language, the translation and the prompt version: the audit record of both
+  versions that §8.3 step 2 asks for. English questions store no question text, as before.
 """
 
 from __future__ import annotations
@@ -28,10 +38,13 @@ from sqlalchemy import Engine
 from caseguard_ai.gateway.client import ModelGateway
 from caseguard_ai.gateway.providers import ProviderConfig
 from caseguard_ai.ingest.embedder import Embedder
+from caseguard_ai.research import language as lang
 from caseguard_ai.research import store
 from caseguard_ai.research.parse import Reply, parse_reply
 from caseguard_ai.research.prompts import answer_b0_v1 as b0_prompt
 from caseguard_ai.research.prompts import answer_v1 as prompt
+from caseguard_ai.research.prompts import answer_v2 as prompt_v2
+from caseguard_ai.research.prompts import translate_v1
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval, Scope, retrieve
 from caseguard_ai.retrieval.reranker import Reranker
 from caseguard_ai.trust.status import VERIFIER_VERSION
@@ -70,7 +83,7 @@ class Question:
     request_id: uuid.UUID
     question: str
     scope: Scope
-    language: str | None = None
+    language: str | None = None  # None: detected from the question (§8.3 step 1)
     law_as_of: date | None = None
     history: list[tuple[str, str]] = field(default_factory=list)  # (role, content)
     allowed_providers: list[str] | None = None
@@ -78,13 +91,19 @@ class Question:
     generation_override: ProviderConfig | None = None
 
 
-def _messages(q: Question, passages: list[Passage], language: str) -> list[dict[str, str]]:
-    messages = [{"role": "system", "content": prompt.SYSTEM}]
+def _messages(
+    q: Question, passages: list[Passage], language: str, english: str | None
+) -> list[dict[str, str]]:
+    localised = language != lang.EN
+    system = prompt_v2.SYSTEM if localised else prompt.SYSTEM
+    messages = [{"role": "system", "content": system}]
     for role, content in q.history[-HISTORY_TURNS:]:
         messages.append({"role": role, "content": content})
-    body = prompt.user_message(
-        q.question, [(passage_heading(p), p.text) for p in passages], language
-    )
+    numbered = [(passage_heading(p), p.text) for p in passages]
+    if localised:
+        body = prompt_v2.user_message(q.question, numbered, language, english)
+    else:
+        body = prompt.user_message(q.question, numbered, language)
     messages.append({"role": "user", "content": body})
     return messages
 
@@ -123,7 +142,8 @@ class Generated:
     raw: str | None  # the model's reply as sent; None when the model was not called
     provider: str | None
     models: dict[str, Any]
-    language: str
+    language: str  # the answer's language
+    translation: str | None = None  # the question in English, when it was translated
 
     @property
     def numbered(self) -> dict[int, Passage]:
@@ -138,6 +158,21 @@ def _b0_messages(q: Question, language: str) -> list[dict[str, str]]:
     return messages
 
 
+def translate(gateway: ModelGateway, q: Question, question_language: str) -> tuple[str, str]:
+    """The question in English (§8.3 step 2) and the model that wrote it. An empty reply
+    falls back to the original question, so retrieval still has something to search."""
+    result = gateway.chat(
+        "generation",
+        [
+            {"role": "system", "content": translate_v1.SYSTEM},
+            {"role": "user", "content": translate_v1.user_message(q.question, question_language)},
+        ],
+        q.allowed_providers,
+        override=q.generation_override,
+    )
+    return translate_v1.parse(result.text) or q.question, result.model
+
+
 def generate(
     engine: Engine,
     q: Question,
@@ -150,7 +185,8 @@ def generate(
 ) -> Generated:
     """Retrieve (as ``config`` says), prompt and parse. Fails closed before any work. Reads
     the database only; ``answer_question`` checks and stores what this returns."""
-    language = q.language or "en"
+    question_language = lang.detect(q.question)
+    language = q.language or question_language
     gateway.provider_for("generation", q.allowed_providers, q.generation_override)
 
     if config.retrieval == "none":
@@ -175,22 +211,36 @@ def generate(
             language,
         )
 
+    english: str | None = None
+    translated: dict[str, Any] = {}
+    if question_language != lang.EN:
+        english, translator = translate(gateway, q, question_language)
+        translated = {
+            "question_language": question_language,
+            "translate_prompt": translate_v1.VERSION,
+            "translation_model": translator,
+            "question_original": q.question,
+            "question_en": english,
+        }
+
     with engine.connect() as conn:
         found = retrieve(
             conn,
-            q.question,
+            english or q.question,
             q.scope,
             embedder,
             reranker,
             law_as_of=q.law_as_of,
             mode=config.retrieval,
             rerank=config.rerank,
+            dense_question=q.question if english else None,
         )
     passages = found.passages
+    localised = language != lang.EN
     models = {
         "embedding": f"{embedder.model_id}@{embedder.revision}",
         "reranker": reranker.model_id,
-        "prompt": prompt.VERSION,
+        "prompt": prompt_v2.VERSION if localised else prompt.VERSION,
         "verifier": VERIFIER_VERSION,
         "support": support_checker.model_id,
     }
@@ -198,6 +248,9 @@ def generate(
         models["pipeline"] = config.label
         if not config.rerank:
             models.pop("reranker")
+    if localised:
+        models["language"] = language
+    models |= translated
 
     reply = Reply(answerable=False)
     provider: str | None = None
@@ -205,7 +258,7 @@ def generate(
     if passages:
         result = gateway.chat(
             "generation",
-            _messages(q, passages, language),
+            _messages(q, passages, language, english),
             q.allowed_providers,
             override=q.generation_override,
         )
@@ -213,7 +266,7 @@ def generate(
         models["generation"] = result.model
         raw = result.text
         reply = parse_reply(result.text)
-    return Generated(found, reply, raw, provider, models, language)
+    return Generated(found, reply, raw, provider, models, language, english)
 
 
 def answer_question(
@@ -253,6 +306,7 @@ def answer_question(
             languages=languages,
             now=now,
             stale_days=stale_days,
+            answer_language=language,
         )
         new = verified.citations
         answerable = reply.answerable and bool(new)

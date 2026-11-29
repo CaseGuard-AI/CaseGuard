@@ -15,6 +15,8 @@
   those with more matches higher.
 - **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
   ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
+- **Urdu and Roman Urdu** (PRD §8.3, #281): ``dense_question`` lets the dense search embed the
+  original question while the sparse search and the reranker read its English translation.
 """
 
 from __future__ import annotations
@@ -285,6 +287,7 @@ def retrieve(
     kinds: Sequence[str] | None = None,
     mode: RetrievalMode = HYBRID,
     rerank: bool = True,
+    dense_question: str | None = None,
 ) -> Retrieval:
     """The best ``final_k`` passages for ``question`` within ``scope``, best first. With
     ``law_as_of``, judgments decided after that date are left out (FR-RES-11). With ``kinds``,
@@ -293,9 +296,14 @@ def retrieve(
     ``mode`` and ``rerank`` exist for the evaluation baselines (PRD §11, #276); the defaults
     are the production pipeline. ``mode="dense"`` runs no sparse search and no fusion: the
     dense list is the candidate list. ``rerank=False`` keeps the candidates in their ranked
-    order instead of scoring them with the cross-encoder."""
+    order instead of scoring them with the cross-encoder.
+
+    ``dense_question`` is what the dense search embeds instead of ``question`` (PRD §8.3 step
+    3, #281): an Urdu or Roman-Urdu question's original text, since the embeddings are
+    multilingual, while ``question`` is its English translation for the sparse search (English
+    full-text) and the cross-encoder. Without it, both searches use ``question``."""
     check_corpus(conn, embedder)
-    (query_vector,) = embedder.embed([question])
+    (query_vector,) = embedder.embed([dense_question or question])
     dense = dense_search(conn, query_vector, scope, dense_k, law_as_of, kinds)
     sparse: list[tuple[Key, float]] = []
     fused: list[tuple[Key, float]] = []
