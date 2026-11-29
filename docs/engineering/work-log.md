@@ -457,3 +457,29 @@ The two ran one after the other, because both change `answer.py` and `hybrid.py`
   - Drafting citations carry no `temporal` block.
   - The new Urdu badge and `asOfNote` strings need a native speaker (#105).
 - The build agent's connection dropped mid-task once. It was resumed with its worktree intact, so no work was lost.
+
+### After sprint 3: prep for the team-blocked issues, SCP probe, first FR-LANG-1 run (2026-11-29)
+- **#200 area classifier.** `pnpm ai:classify-areas` on `dumps/2026-11-28-4` labelled all 56,649 judgments, but only 665 got an area, so 98.8% are `unclassified`.
+  - 50,137 are head-note-only records with no head-note.
+  - 5,465 cite no statute the rules know.
+  - The 200-judgment review sample is in `eval/area-review/` (PR #287). Coverage is #295.
+- **#268 temporal.** The corpus holds no amending acts, but the Pakistan Code PDFs print amendment footnotes, and `full_text` keeps them. `docs/engineering/temporal-worksheet.md` (PR #289) lists the leads for 11 sections, for example PPC 489F "Ins. by Ord. 85 of 2002" and CrPC 497 Act VIII of 2011. The team checks them against the amending acts.
+- **#105 Urdu.** The review sheet and the apply script are in (PR #286).
+- **#17 SCP probe** (from a home network): HTTP 403 on `robots.txt` and on all four endpoints. The source is now `blocked_by_site` and ships disabled (PR #290).
+- **FR-LANG-1, first run.** Colab T4, `dumps/2026-11-28-4`, B2, NIM `nemotron-3.5-super-vl-120b-a12b`, rows `dev-008,dev-017,dev-026` (`--ids`, PR #288):
+
+| Run | correct | precision | gold in context | p50 ms | compare-lang vs en |
+|---|---|---|---|---|---|
+| en | 1.000 | 0.800 | 1.000 | 13,747 | - |
+| ur | 1.000 | 0.667 | 1.000 | 34,084 | **matched 3/3** |
+| roman_ur | 0.333 | 1.000 | 0.333 | 61,573 | **matched 1/3** |
+
+  - Urdu script matches English.
+  - Roman Urdu misses the gold section in retrieval on dev-008 ("Chori ki saza kya hai?") and dev-017, but the same rows work in Urdu script. The suspects are the `translate-v1` output or the dense search on the Roman-Urdu original (#292).
+  - Several Urdu and Roman-Urdu answer calls first ran out of the 4,096-token budget; the retry with double the budget answered (#265 logic).
+  - The full run on all phrasings is #293.
+- **Environment.**
+  - The local B2 run on CPU was stopped for low memory, so run evals on Colab.
+  - The Colab notebook refused the 0003 dump on 0004 code, which PR #291 fixed. Local `pnpm data:pull` still refuses it (#294).
+  - Local commands hang on `localhost`, so use `127.0.0.1` in `AI_DATABASE_URL`.
+  - A test-database bootstrap had reset the dev role passwords. They're set back to the `.env` values.
