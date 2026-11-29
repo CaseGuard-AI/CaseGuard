@@ -446,3 +446,14 @@ Three worktree agents worked at the same time, each with its own test database o
 - **#275 Temporal data layer (PR #277).** Migration 0004, the `temporal/` package and amendment edges. Review fixes: an amendment or repeal must fall on a version boundary (unless it `needs_confirmation`, or is dated before the earliest version), so `as_of` can't return repealed text as current; a stale amending-document id no longer breaks the graph build. Real section histories are for the team, and #268 waits on them.
 - **#276 Eval runner (PR #279).** B0, B1 and B2 with deterministic metrics. `eval-frozen-2` is pinned by chunker version 2, 56,658 documents and 60,769 chunks, not by Alembic head. The local dev DB is chunker v1, so restore `dumps/2026-11-28-4` before any measured run. Only B0 has run on a real model (NIM, 3 questions, 1/3 correct); on NIM, B2 took more than 45 minutes for 3 questions.
 - **Environment notes.** `infra/db/sql/bootstrap.sql` resets the cluster-wide `caseguard_app`/`caseguard_ai` passwords, so a test database must be bootstrapped with the `.env` passwords, or the password lines removed. Use `127.0.0.1` rather than `localhost` in test database URLs, because pytest hung with `localhost`.
+
+### Sprint 3, Wave 2: Urdu flow and temporal wiring (2026-11-29)
+The two ran one after the other, because both change `answer.py` and `hybrid.py`.
+- **#281 Urdu / Roman-Urdu flow (PR #282).** Detection is 130/130 on the test set (100 English questions, 15 Urdu and 15 Roman-Urdu phrasings). There is no measured FR-LANG-1 run on `eval-frozen-2` yet. Run `pnpm eval:run -- --language ur` and `compare-lang` once the dev DB is restored from `dumps/2026-11-28-4`.
+- **#283 Temporal wiring (PR #284).** The `temporal` block is stored in `ai.verifications.checks.temporal` instead of a new column, so there is no migration. Only the fake fixture act exercises the wiring until the team curates real histories (#268).
+- **For review:**
+  - A section that was not in force on the date doesn't change the citation's trust status. The `temporal` block says it, but there's no blocking flag.
+  - `temporal.message` is English only; the web shows its own translated labels.
+  - Drafting citations carry no `temporal` block.
+  - The new Urdu badge and `asOfNote` strings need a native speaker (#105).
+- The build agent's connection dropped mid-task once. It was resumed with its worktree intact, so no work was lost.
