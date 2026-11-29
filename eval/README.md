@@ -26,6 +26,19 @@ Dev is the default. `--heldout` is for measured runs only. The runner refuses it
 
 Eval runs **write nothing to the database**. Each question goes through the same retrieve, generate and verify steps as `answer_question`, but the trace isn't stored, so `ai.answer_traces` keeps only real answers. The run file holds what a trace would.
 
+## Urdu and Roman Urdu (FR-LANG-1, #281)
+
+```powershell
+pnpm eval:run -- --baseline B2                          # the English run
+pnpm eval:run -- --baseline B2 --language ur            # the same rows' Urdu phrasings
+pnpm eval:run -- --baseline B2 --language roman_ur      # ... and their Roman-Urdu phrasings
+pnpm eval:run -- compare-lang eval/runs/<english>.json eval/runs/<...>-B2-ur.json
+```
+
+`--language ur` or `--language roman_ur` runs only the rows that have that phrasing (the `urdu` / `roman_urdu` fields, 15 rows across both splits today), asked in that language. The question goes through the PRD §8.3 flow: it's translated to English (prompt `translate-v1`), the sparse search and reranker read the English, the dense search embeds the original, and the answer uses `answer-v2`, whose English claims the trust layer checks. The run file is named `...-<baseline>-<language>.json`. It records `config.language` and the `translate` prompt, and each question keeps its English `translation`. `--limit` counts the rows that have the phrasing. A B0 language run isn't translated (B0 retrieves nothing), and its prose citations are only read from English patterns, so use B1 or B2 for FR-LANG-1.
+
+`compare-lang <english run> <urdu run>` is the FR-LANG-1 check. For each question of the Urdu run it prints `match` when the cited `{act, section}` set is the same as in the English run, `differs` when it isn't, `error` when either run errored on that row, and `not in the English run` when the row is missing. The last line is `matched M/N`. Notes flag runs that differ in baseline, commit or corpus, or a first run that isn't English. Both runs should use the same baseline, commit and corpus.
+
 ## Metrics
 
 A citation is correct when its source is a gold act (the title starts with the act's name in `ACTS`) and its chunk `section_id` is the gold section. Dashes and case are ignored, so `22-A` matches `22A`. B0's prose lists count once per number: "sections 302/34 PPC", "section 34 and 302 of the PPC" and "s. 302 read with s. 34" each give two citations.

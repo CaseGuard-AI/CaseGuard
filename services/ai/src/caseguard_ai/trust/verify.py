@@ -9,6 +9,12 @@ order and writes into the one store:
 ``verify_markers`` walks a parsed model reply: each ``[[p:N]]`` marker becomes ``[[c:<id>]]``
 for the citation built from passage N. A marker for a passage the model was never shown cannot
 be attributed to any source, so it is removed and counted.
+
+An Urdu or Roman-Urdu answer (answer-v2, #281, PRD §8.3 step 5) is checked on its English
+claim text: the support check reads a marker's English gloss when the reply gave one, and the
+user-language claim otherwise (the NLI model is multilingual). The stored claim, like the
+displayed answer, stays in the user's language; ``checks.claim_language`` says which text the
+check read, and ``checks.claim_en`` holds the gloss it read.
 """
 
 from __future__ import annotations
@@ -66,15 +72,22 @@ def verify_citation(
     quote_language: str | None,
     now: datetime,
     stale_days: int | None,
+    support_claim: str | None = None,
+    claim_language: str | None = None,
 ) -> NewCitation:
-    """Run the checks for one claim citing one passage, and build its stored citation."""
+    """Run the checks for one claim citing one passage, and build its stored citation.
+
+    ``support_claim`` is the text the support check reads instead of ``claim`` (the English
+    gloss of an Urdu claim); ``claim_language`` is recorded in the checks when given."""
     checked = existence.check(conn, passage, quote)
     # Support runs only after existence passed (FR-TRUST-9): a model never sees, and never
     # rescues, a citation the deterministic check already failed.
     supported: SupportResult | None = None
     if checked.passed:
         supported = support_checker.check(
-            claim, checked.span or passage.text, allowed_providers=allowed_providers
+            support_claim or claim,
+            checked.span or passage.text,
+            allowed_providers=allowed_providers,
         )
     support: Support = supported.verdict if supported else "not_run"
     flags = source_flags(
@@ -97,6 +110,10 @@ def verify_citation(
             checks["support_score"] = supported.score
         if supported.judge_verdict is not None:
             checks["judge_verdict"] = supported.judge_verdict
+    if claim_language is not None:
+        checks["claim_language"] = claim_language
+        if support_claim:
+            checks["claim_en"] = support_claim
     return NewCitation(
         id=uuid.uuid4(),
         source_id=passage.document_id,
@@ -129,8 +146,15 @@ def verify_markers(
     languages: Mapping[uuid.UUID, str],
     now: datetime,
     stale_days: int | None,
+    answer_language: str | None = None,
 ) -> Verified:
-    """Check every marker of ``reply`` against the passages the model was shown."""
+    """Check every marker of ``reply`` against the passages the model was shown.
+
+    With ``answer_language`` set to ``ur`` or ``roman_ur``, a marker's English gloss is the
+    claim the support check reads, when there is one, and each citation records
+    ``checks.claim_language`` ("en" for the gloss, else the answer language). Without it, or
+    for "en", nothing changes."""
+    localised = answer_language is not None and answer_language != "en"
     new: list[NewCitation] = []
     pieces: list[str] = []
     cursor = 0
@@ -142,6 +166,7 @@ def verify_markers(
         if passage is None:
             invalid += 1
             continue
+        gloss = marker.gloss if localised else None
         citation = verify_citation(
             conn,
             passage,
@@ -152,6 +177,8 @@ def verify_markers(
             quote_language=languages.get(passage.document_id),
             now=now,
             stale_days=stale_days,
+            support_claim=gloss,
+            claim_language=("en" if gloss else answer_language) if localised else None,
         )
         new.append(citation)
         pieces.append(f"[[c:{citation.id}]]")

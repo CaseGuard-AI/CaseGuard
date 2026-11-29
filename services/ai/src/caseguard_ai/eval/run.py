@@ -4,6 +4,8 @@
     pnpm eval:run -- --baseline all --providers nvidia-nim
     pnpm eval:run -- --baseline B1 --heldout          # the frozen held-out set: measured runs only
     pnpm eval:run -- compare eval/runs/a.json eval/runs/b.json
+    pnpm eval:run -- --baseline B2 --language roman_ur   # the rows' Roman-Urdu phrasings
+    pnpm eval:run -- compare-lang eval/runs/<english>.json eval/runs/<urdu>.json   # FR-LANG-1
 
 Baselines (PRD §11): **B0** the LLM alone, no passages (prompt ``answer-b0-v1``); **B1** dense
 retrieval only, no sparse search, no fusion, no rerank; **B2** hybrid + RRF + rerank, the
@@ -18,6 +20,11 @@ and ``trust.verify.verify_markers`` on a read-only connection, the same steps
 ``answer_question`` takes, but without ``store.write_answer``: an evaluation sweep would
 otherwise fill ``ai.answer_traces`` with hundreds of scratch answers. The run file keeps what a
 trace would (ranked-list sizes, models, statuses), so nothing is lost.
+
+**Urdu and Roman Urdu** (FR-LANG-1, PRD §8.3, #281): ``--language ur`` or ``--language
+roman_ur`` runs only the rows that have that phrasing (``urdu`` / ``roman_urdu``), asking it
+in that language. ``compare-lang`` then takes an English run and an Urdu run of the same
+baseline and reports, row by row, whether the cited ``{act, section}`` sets match.
 """
 
 from __future__ import annotations
@@ -46,7 +53,7 @@ from caseguard_ai.research.answer import (
     generate,
 )
 from caseguard_ai.research.parse import answer_text
-from caseguard_ai.research.prompts import answer_b0_v1, answer_v1
+from caseguard_ai.research.prompts import answer_b0_v1, answer_v1, answer_v2, translate_v1
 from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.hybrid import Passage, Scope
 from caseguard_ai.retrieval.rrf import RRF_K
@@ -78,6 +85,9 @@ EVAL_USER = uuid.uuid5(uuid.NAMESPACE_URL, "caseguard:eval:run:user")
 EVAL_ACCOUNT = uuid.uuid5(uuid.NAMESPACE_URL, "caseguard:eval:run:account")
 
 TEMPERATURE = 0.0  # the gateway's default for every chat call
+
+# --language → the test-set field that holds that phrasing.
+PHRASINGS: dict[str, str] = {"ur": "urdu", "roman_ur": "roman_urdu"}
 
 
 # ── matching a citation to the gold ─────────────────────────────────────────────────────────
@@ -186,6 +196,7 @@ class Outcome:
     retrieved: dict[str, int] = field(default_factory=dict)
     gold_retrieved: bool | None = None  # a gold section among the passages; None for B0
     error: str | None = None
+    translation: str | None = None  # the question in English, when it was translated (#281)
 
 
 def score(row: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
@@ -200,6 +211,7 @@ def score(row: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
     """
     gold = gold_keys(row)
     cited = [Cited(a, s, st, (a, s) in gold) for a, s, st in outcome.cited]
+    extra = {"translation": outcome.translation} if outcome.translation is not None else {}
     hits = {(c.act, c.section) for c in cited if c.correct}
     if outcome.error is not None:  # a failed question is wrong, never a lucky "not supported"
         correct = False
@@ -226,6 +238,7 @@ def score(row: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
         "generation_ms": outcome.generation_ms,
         "model": outcome.model,
         "error": outcome.error,
+        **extra,
     }
 
 
@@ -283,12 +296,16 @@ def _passage_key(p: Passage) -> tuple[str | None, str | None]:
     return act_of_title(p.title), section_key(p.section_id)
 
 
-def question_for(row: dict[str, Any], allowed_providers: list[str] | None) -> Question:
+def question_for(
+    row: dict[str, Any], allowed_providers: list[str] | None, language: str | None = None
+) -> Question:
+    """The row's question, in English, or in ``language`` (``ur``, ``roman_ur``) from the
+    row's phrasing in that language."""
     return Question(
         request_id=uuid.uuid4(),
-        question=row["question"],
+        question=row[PHRASINGS[language]] if language else row["question"],
         scope=Scope(user_id=EVAL_USER, account_id=EVAL_ACCOUNT),
-        language="en",
+        language=language or "en",
         law_as_of=date.fromisoformat(row["as_of"]) if row.get("as_of") else None,
         allowed_providers=allowed_providers,
     )
@@ -307,11 +324,12 @@ class Pipeline:
     config: PipelineConfig
     stale_days: int | None = None
     allowed_providers: list[str] | None = None
+    language: str | None = None  # None: English; else "ur" or "roman_ur" (#281)
 
 
 def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
     """Answer one row the way ``answer_question`` would, without writing anything."""
-    q = question_for(row, p.allowed_providers)
+    q = question_for(row, p.allowed_providers, p.language)
     if hasattr(p.gateway, "last"):
         p.gateway.last = None
     started = time.perf_counter()
@@ -339,6 +357,7 @@ def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
             latency_ms=round((time.perf_counter() - started) * 1000),
             generation_ms=generation_ms,
             model=model,
+            translation=g.translation,
         )
 
     numbered = g.numbered
@@ -354,6 +373,7 @@ def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
             languages={},
             now=datetime.now(UTC),
             stale_days=p.stale_days,
+            answer_language=g.language,
         )
         conn.rollback()
     answered = g.reply.answerable and bool(verified.citations)
@@ -374,6 +394,7 @@ def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
         invalid_markers=verified.invalid_markers,
         retrieved={name: len(items) for name, items in trace.items()},
         gold_retrieved=any(_passage_key(x) in gold for x in g.found.passages) if gold else None,
+        translation=g.translation,
     )
 
 
@@ -484,7 +505,11 @@ def label_mismatch(corpus: dict[str, Any]) -> list[str]:
 
 
 def configuration(
-    baseline: str, config: PipelineConfig, settings: Any, support_checker: Any
+    baseline: str,
+    config: PipelineConfig,
+    settings: Any,
+    support_checker: Any,
+    language: str | None = None,
 ) -> dict[str, Any]:
     """Model ids, parameters and prompt versions (FR-EVAL-4, PRD §11 "Recorded per run")."""
     models: dict[str, Any] = {
@@ -496,7 +521,10 @@ def configuration(
             "max_tokens": settings.llm_generation_max_tokens,
         },
     }
-    prompts = {"answer": answer_b0_v1.VERSION if config.retrieval == "none" else answer_v1.VERSION}
+    answer_prompt = answer_v2.VERSION if language else answer_v1.VERSION
+    prompts = {"answer": answer_b0_v1.VERSION if config.retrieval == "none" else answer_prompt}
+    if language and config.retrieval != "none":
+        prompts["translate"] = translate_v1.VERSION
     pipeline: dict[str, Any] = {"retrieval": config.retrieval, "rerank": config.rerank}
     if config.retrieval != "none":
         models["embedding"] = {
@@ -533,6 +561,7 @@ def configuration(
             }
     return {
         "baseline": baseline,
+        **({"language": language} if language else {}),
         "pipeline": pipeline,
         "models": models,
         "prompts": prompts,
@@ -541,10 +570,12 @@ def configuration(
     }
 
 
-def run_file_name(started: datetime, baseline: str, n: int = 1) -> str:
-    """``20261129T100000.123456Z-B2.json``; ``-2``, ``-3`` … if that name is taken."""
+def run_file_name(started: datetime, baseline: str, n: int = 1, language: str | None = None) -> str:
+    """``20261129T100000.123456Z-B2.json``; ``-B2-roman_ur.json`` for a language run; ``-2``,
+    ``-3`` … if that name is taken."""
     suffix = f"-{n}" if n > 1 else ""
-    return f"{started.strftime('%Y%m%dT%H%M%S.%fZ')}-{baseline}{suffix}.json"
+    lang = f"-{language}" if language else ""
+    return f"{started.strftime('%Y%m%dT%H%M%S.%fZ')}-{baseline}{lang}{suffix}.json"
 
 
 def write_run(out_dir: Path, run: dict[str, Any]) -> Path:
@@ -554,7 +585,9 @@ def write_run(out_dir: Path, run: dict[str, Any]) -> Path:
     body = json.dumps(run, ensure_ascii=False, indent=2) + "\n"
     n = 1
     while True:
-        path = out_dir / run_file_name(started, run["config"]["baseline"], n)
+        path = out_dir / run_file_name(
+            started, run["config"]["baseline"], n, run["config"].get("language")
+        )
         try:
             with path.open("x", encoding="utf-8", newline="\n") as f:
                 f.write(body)
@@ -613,7 +646,16 @@ def _cell(value: Any) -> str:
 
 
 def compare(runs: Sequence[dict[str, Any]], names: Sequence[str]) -> str:
-    header = ["run", "base", "split", "n", *(label for _, label in COLUMNS), "p50 ms", "p95 ms"]
+    header = [
+        "run",
+        "base",
+        "split",
+        "n",
+        *(label for _, label in COLUMNS),
+        "p50 ms",
+        "p95 ms",
+        "lang",
+    ]
     rows = [header]
     for name, run in zip(names, runs, strict=True):
         m = run["metrics"]
@@ -626,6 +668,7 @@ def compare(runs: Sequence[dict[str, Any]], names: Sequence[str]) -> str:
                 *(_cell(m.get(key)) for key, _ in COLUMNS),
                 _cell(m["latency_ms"]["p50"]),
                 _cell(m["latency_ms"]["p95"]),
+                run["config"].get("language") or "en",
             ]
         )
     widths = [max(len(r[i]) for r in rows) for i in range(len(header))]
@@ -636,6 +679,68 @@ def compare(runs: Sequence[dict[str, Any]], names: Sequence[str]) -> str:
     for what, values in (("commits", commits), ("corpora", corpora), ("test set files", hashes)):
         if len(values) > 1:
             lines.append(f"note: the runs differ in {what}: {', '.join(map(str, sorted(values)))}")
+    return "\n".join(lines)
+
+
+def cited_set(scored: dict[str, Any]) -> set[tuple[str, str]]:
+    """The {act, section} pairs a scored question cites; citations with no act are left out."""
+    return {(c["act"], c["section"]) for c in scored["citations"] if c["act"] and c["section"]}
+
+
+def compare_languages(english: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
+    """FR-LANG-1: for each question of ``other`` (an Urdu or Roman-Urdu run), whether its
+    cited {act, section} set equals the English run's for the same row. A row that errored in
+    either run, or is missing from the English run, is reported but not counted."""
+    by_id = {s["id"]: s for s in english["questions"]}
+    rows: list[dict[str, Any]] = []
+    for s in other["questions"]:
+        en = by_id.get(s["id"])
+        row: dict[str, Any] = {"id": s["id"], "cited": sorted(map(list, cited_set(s)))}
+        if en is None:
+            row["status"] = "not in the English run"
+        elif en["error"] or s["error"]:
+            row["status"] = "error"
+            row["english"] = sorted(map(list, cited_set(en)))
+        else:
+            row["english"] = sorted(map(list, cited_set(en)))
+            row["match"] = cited_set(en) == cited_set(s)
+            row["status"] = "match" if row["match"] else "differs"
+        rows.append(row)
+    compared = [r for r in rows if "match" in r]
+    notes = []
+    for what, a, b in (
+        ("baselines", english["config"]["baseline"], other["config"]["baseline"]),
+        ("commits", english["code"].get("commit"), other["code"].get("commit")),
+        ("corpora", english["corpus"].get("label"), other["corpus"].get("label")),
+    ):
+        if a != b:
+            notes.append(f"the runs differ in {what}: {a} vs {b}")
+    if english["config"].get("language"):
+        notes.append(f"the first run is not English: {english['config']['language']}")
+    return {
+        "language": other["config"].get("language") or "en",
+        "rows": rows,
+        "compared": len(compared),
+        "matched": sum(r["match"] for r in compared),
+        "match_rate": _share([r["match"] for r in compared]),
+        "notes": notes,
+    }
+
+
+def _pairs(pairs: Sequence[Sequence[str]]) -> str:
+    return ", ".join(f"{a} s.{s}" for a, s in pairs) or "-"
+
+
+def format_languages(result: dict[str, Any]) -> str:
+    lines = [f"FR-LANG-1: {result['language']} vs en"]
+    for r in result["rows"]:
+        english = _pairs(r["english"]) if "english" in r else "-"
+        lines.append(
+            f"{r['status']:<8} {r['id']}  en={english}  {result['language']}={_pairs(r['cited'])}"
+        )
+    rate = _cell(result["match_rate"])
+    lines.append(f"matched {result['matched']}/{result['compared']} ({rate})")
+    lines += [f"note: {n}" for n in result["notes"]]
     return "\n".join(lines)
 
 
@@ -723,6 +828,9 @@ def cmd_run(
 
     build = build or _build_pipeline
     path, rows = load_rows(args.heldout, root)
+    language = getattr(args, "language", None)
+    if language:
+        rows = [r for r in rows if r.get(PHRASINGS[language])]
     if args.limit is not None:
         rows = rows[: args.limit]
     testset = testset_state(path, "heldout" if args.heldout else "dev")
@@ -735,6 +843,7 @@ def cmd_run(
     for name in names:
         config = BASELINES[name]
         pipeline, settings = build(config, args.providers)
+        pipeline.language = language
         corpus = corpus_state(pipeline.engine, args.corpus_label)
         if corpus.get("label_mismatch"):
             print(
@@ -745,7 +854,11 @@ def cmd_run(
                 file=sys.stderr,
             )
         started = datetime.now(UTC)
-        print(f"{name} ({config.label}) on {path.name}: {len(rows)} questions", file=sys.stderr)
+        asked = f" in {language}" if language else ""
+        print(
+            f"{name} ({config.label}) on {path.name}{asked}: {len(rows)} questions",
+            file=sys.stderr,
+        )
         try:
             scores = run_rows(rows, pipeline, errors=(GatewayError,), progress=_progress)
         except NoProviderError as exc:
@@ -761,7 +874,9 @@ def cmd_run(
         run = build_run(
             started=started,
             finished=datetime.now(UTC),
-            config=configuration(name, config, settings, pipeline.support_checker),
+            config=configuration(
+                name, config, settings, pipeline.support_checker, language=language
+            ),
             testset=testset,
             corpus=corpus,
             git=code,
@@ -798,6 +913,27 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_run(path: str) -> dict[str, Any] | None:
+    resolved = Path(path) if Path(path).exists() else REPO / path
+    if not resolved.is_file():
+        print(f"no such run file: {path}", file=sys.stderr)
+        return None
+    try:
+        run: dict[str, Any] = json.loads(resolved.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"not a run file: {exc}", file=sys.stderr)
+        return None
+    return run
+
+
+def cmd_compare_lang(args: argparse.Namespace) -> int:
+    english, other = _load_run(args.english), _load_run(args.other)
+    if english is None or other is None:
+        return 1
+    print(format_languages(compare_languages(english, other)))
+    return 0
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     argv = [a for a in argv if a != "--"]  # `pnpm eval:run -- ...` forwards the `--`
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
@@ -805,6 +941,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     if argv[:1] == ["compare"]:
         parser.add_argument("command")
         parser.add_argument("runs", nargs="*", help="run files (default: every one in --out)")
+        return parser.parse_args(argv)
+    if argv[:1] == ["compare-lang"]:
+        parser.add_argument("command")
+        parser.add_argument("english", help="the English run file")
+        parser.add_argument("other", help="the Urdu or Roman-Urdu run of the same baseline")
         return parser.parse_args(argv)
     parser.add_argument("--baseline", choices=[*BASELINES, "all"], default="B2")
     parser.add_argument(
@@ -826,6 +967,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=CORPUS_LABEL,
         help=f"the corpus snapshot restored for this run (default {CORPUS_LABEL})",
     )
+    parser.add_argument(
+        "--language",
+        choices=list(PHRASINGS),
+        default=None,
+        help="ask the rows that have this phrasing in Urdu (ur) or Roman Urdu (roman_ur)",
+    )
     args = parser.parse_args(argv)
     args.command = "run"
     return args
@@ -837,6 +984,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     if args.command == "compare":
         return cmd_compare(args)
+    if args.command == "compare-lang":
+        return cmd_compare_lang(args)
     # Log lines go to stderr so stdout stays the summary.
     structlog.configure(logger_factory=structlog.PrintLoggerFactory(file=sys.stderr))
     return cmd_run(args)
