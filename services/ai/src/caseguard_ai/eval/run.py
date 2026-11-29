@@ -374,6 +374,7 @@ def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
             now=datetime.now(UTC),
             stale_days=p.stale_days,
             answer_language=g.language,
+            temporal=g.temporal,
         )
         conn.rollback()
     answered = g.reply.answerable and bool(verified.citations)

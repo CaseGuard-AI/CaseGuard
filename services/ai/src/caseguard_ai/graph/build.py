@@ -137,14 +137,31 @@ _INDEX = text(
     """
 )
 
-# The shortest matching title is the code itself, not an amending act.
-_STATUTE = text(
+# Every code in one query. The shortest matching title is the code itself, not an amending act.
+_STATUTES = text(
     """
-    SELECT id FROM corpus.documents
-     WHERE kind = 'statute' AND title ILIKE :pattern
-     ORDER BY length(title), id LIMIT 1
+    SELECT DISTINCT ON (c.abbr) c.abbr, d.id
+      FROM unnest(CAST(:abbrs AS text[]), CAST(:patterns AS text[])) AS c(abbr, pattern)
+      JOIN corpus.documents d ON d.kind = 'statute' AND d.title ILIKE c.pattern
+     ORDER BY c.abbr, length(d.title), d.id
     """
 )
+
+
+def statute_ids(conn: Connection, codes: Iterable[Code] = CODES) -> dict[str, uuid.UUID]:
+    """Each code's principal statute document (code abbreviation → document id), for the codes
+    the corpus holds. Shared with ``temporal.lookup``, which maps the other way."""
+    codes = list(codes)
+    if not codes:
+        return {}
+    rows = conn.execute(
+        _STATUTES,
+        {
+            "abbrs": [c.abbreviation for c in codes],
+            "patterns": [c.title_pattern for c in codes],
+        },
+    )
+    return {r.abbr: r.id for r in rows}
 
 
 def build_resolver(conn: Connection, codes: Iterable[Code] = CODES) -> Resolver:
@@ -157,10 +174,7 @@ def build_resolver(conn: Connection, codes: Iterable[Code] = CODES) -> Resolver:
                 resolver.add_citation(value, r.id)
         if r.case_number:
             resolver.by_case_number[normalise_case_number(r.case_number)].append((r.id, r.court))
-    for code in codes:
-        statute = conn.execute(_STATUTE, {"pattern": code.title_pattern}).scalar()
-        if statute is not None:
-            resolver.statutes[code.abbreviation] = statute
+    resolver.statutes = statute_ids(conn, codes)
     return resolver
 
 

@@ -296,10 +296,23 @@ def as_of(
     conn: Connection, act_code: str, section_id: str, on: date, today: date | None = None
 ) -> AsOf:
     """The version of ``act_code`` s. ``section_id`` in force on ``on`` (FR-TEMP-5/6)."""
-    today = today or date.today()
     key = {"act": act_code, "section": section_id}
     versions = [VersionRecord(**r._mapping) for r in conn.execute(_VERSIONS, key)]
     events = [EventRecord(**r._mapping) for r in conn.execute(_EVENTS, key)]
+    return resolve(act_code, section_id, on, versions, events, today)
+
+
+def resolve(
+    act_code: str,
+    section_id: str,
+    on: date,
+    versions: list[VersionRecord],
+    events: list[EventRecord],
+    today: date | None = None,
+) -> AsOf:
+    """``as_of`` over rows already read: ``versions`` oldest first, ``events`` in commencement
+    order. ``temporal.lookup`` reads many sections in one query and resolves each here."""
+    today = today or date.today()
     since = tuple(e for e in events if e.commencement_date and on < e.commencement_date <= today)
     undated = tuple(e for e in events if e.commencement_date is None)
     base: dict[str, Any] = {
