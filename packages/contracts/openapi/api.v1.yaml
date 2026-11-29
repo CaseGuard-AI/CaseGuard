@@ -2030,7 +2030,8 @@ components:
         asOfNote:
           description: |
             Assistant messages only, and only when the question gave `lawAsOf` (FR-RES-11): what
-            the date changed (later judgments excluded; statutes are the current text).
+            the date changed: later judgments excluded, and curated statute sections quoted as they
+            stood on that date, others as the current text. Each citation's `temporal` says which.
           type: string
         createdAt: { type: string, format: date-time }
 

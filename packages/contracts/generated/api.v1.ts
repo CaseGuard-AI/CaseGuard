@@ -1526,7 +1526,8 @@ export interface components {
             citations?: components["schemas"]["Citation"][];
             /**
              * @description Assistant messages only, and only when the question gave `lawAsOf` (FR-RES-11): what
-             *     the date changed (later judgments excluded; statutes are the current text).
+             *     the date changed: later judgments excluded, and curated statute sections quoted as they
+             *     stood on that date, others as the current text. Each citation's `temporal` says which.
              */
             asOfNote?: string;
             /** Format: date-time */
@@ -1609,6 +1610,60 @@ export interface components {
                 judge_verdict?: "pass" | "uncertain" | "fail";
             };
         };
+        /** @description One recorded amendment event (FR-TEMP-2), as cited in `CitationTemporal`. */
+        TemporalAmendment: {
+            /** @enum {string} */
+            changeType: "amend" | "substitute" | "insert" | "omit" | "repeal";
+            amendingActTitle: string;
+            /** Format: date */
+            commencementDate?: string;
+            sourceUrl: string;
+        };
+        /**
+         * @description What the curated history (PRD §10) knows about a cited statute section, on the answer's
+         *     `lawAsOf` date or, without one, today (FR-TEMP-5, FR-TEMP-6, §10.4). Present only on
+         *     statute citations. Deterministic: it comes from the temporal store, never from a model.
+         *     - `in_force`: a curated version was in force on that date. With `historical` true, the
+         *       passage the model quoted, and the quote that was checked, is that version's text.
+         *     - `before_coverage`: the date is before the recorded history, so the text in force then
+         *       is not known. The current text was quoted.
+         *     - `not_in_force`: no text was in force on that date (repealed or omitted, or not yet
+         *       inserted). The current text was quoted.
+         *     - `not_curated`: no history is recorded for the section ("current text only; historical
+         *       versions not recorded"). The current text was quoted.
+         */
+        CitationTemporal: {
+            /** @enum {string} */
+            status: "in_force" | "before_coverage" | "not_in_force" | "not_curated";
+            /** @description The section has a recorded version history ("version history available"). */
+            curated: boolean;
+            /** @description The quoted text is a historical (no longer current) version. Never true for current text (FR-TEMP-6). */
+            historical: boolean;
+            /**
+             * Format: date
+             * @description The `lawAsOf` date the answer used. Absent when the question gave none.
+             */
+            asOf?: string;
+            /**
+             * Format: date
+             * @description Start of the version's validity. Only with `in_force`.
+             */
+            validFrom?: string;
+            /**
+             * Format: date
+             * @description End of the version's validity (exclusive). Only with `in_force`, and absent while the version is still in force.
+             */
+            validTo?: string;
+            /**
+             * Format: date
+             * @description The start of the earliest recorded version. Only for curated sections.
+             */
+            coverageFrom?: string;
+            /** @description Recorded amendments that took effect after `asOf` and up to today. When it is not empty the citation carries the `amended_since` flag. */
+            amendmentsSince: components["schemas"]["TemporalAmendment"][];
+            /** @description The temporal store's plain statement of what is and isn't known, in English. */
+            message: string;
+        };
         Citation: {
             /** Format: uuid */
             id: string;
@@ -1626,6 +1681,7 @@ export interface components {
             quote?: string;
             quoteLanguage?: components["schemas"]["Language"];
             verification: components["schemas"]["Verification"];
+            temporal?: components["schemas"]["CitationTemporal"];
         };
         /**
          * @description The processing stages of FR-DOC-2, in order. `ocr` runs only where a page has no text

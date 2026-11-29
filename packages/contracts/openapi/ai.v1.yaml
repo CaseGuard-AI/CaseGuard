@@ -547,8 +547,9 @@ components:
         asOfNote:
           description: |
             Present only when the request gave `lawAsOf` (FR-RES-11): in the answer's language,
-            says that judgments decided after that date were excluded and that statute text is
-            the current version, because historical versions are not curated yet.
+            says that judgments decided after that date were excluded, that statute sections with
+            a recorded history are quoted as they stood on that date, and that other statute text
+            is the current version. Each citation's `temporal` says which applies to it.
           type: string
 
     Citation:
@@ -569,6 +570,72 @@ components:
           type: string
         quoteLanguage: { $ref: "#/components/schemas/Language" }
         verification: { $ref: "#/components/schemas/Verification" }
+        temporal: { $ref: "#/components/schemas/CitationTemporal" }
+
+    CitationTemporal:
+      description: |
+        What the curated history (PRD §10) knows about a cited statute section, on the answer's
+        `lawAsOf` date or, without one, today (FR-TEMP-5, FR-TEMP-6, §10.4). Present only on
+        statute citations. Deterministic: it comes from the temporal store, never from a model.
+        - `in_force`: a curated version was in force on that date. With `historical` true, the
+          passage the model quoted, and the quote that was checked, is that version's text.
+        - `before_coverage`: the date is before the recorded history, so the text in force then
+          is not known. The current text was quoted.
+        - `not_in_force`: no text was in force on that date (repealed or omitted, or not yet
+          inserted). The current text was quoted.
+        - `not_curated`: no history is recorded for the section ("current text only; historical
+          versions not recorded"). The current text was quoted.
+      type: object
+      required: [status, curated, historical, amendmentsSince, message]
+      properties:
+        status:
+          type: string
+          enum: [in_force, before_coverage, not_in_force, not_curated]
+        curated:
+          description: The section has a recorded version history ("version history available").
+          type: boolean
+        historical:
+          description: >-
+            The quoted text is a historical (no longer current) version. Never true for current
+            text (FR-TEMP-6).
+          type: boolean
+        asOf:
+          description: The `lawAsOf` date the answer used. Absent when the question gave none.
+          type: string
+          format: date
+        validFrom:
+          description: Start of the version's validity. Only with `in_force`.
+          type: string
+          format: date
+        validTo:
+          description: >-
+            End of the version's validity (exclusive). Only with `in_force`, and absent while the
+            version is still in force.
+          type: string
+          format: date
+        coverageFrom:
+          description: The start of the earliest recorded version. Only for curated sections.
+          type: string
+          format: date
+        amendmentsSince:
+          description: >-
+            Recorded amendments that took effect after `asOf` and up to today. When it is not
+            empty the citation carries the `amended_since` flag.
+          type: array
+          items: { $ref: "#/components/schemas/TemporalAmendment" }
+        message:
+          description: The temporal store's plain statement of what is and isn't known, in English.
+          type: string
+
+    TemporalAmendment:
+      description: One recorded amendment event (FR-TEMP-2), as cited in `CitationTemporal`.
+      type: object
+      required: [changeType, amendingActTitle, sourceUrl]
+      properties:
+        changeType: { type: string, enum: [amend, substitute, insert, omit, repeal] }
+        amendingActTitle: { type: string }
+        commencementDate: { type: string, format: date }
+        sourceUrl: { type: string }
 
     Verification:
       description: Stored trust-layer result (§7). Exactly one status per citation (FR-TRUST-4).
