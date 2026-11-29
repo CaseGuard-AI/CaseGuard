@@ -4,6 +4,8 @@
 
 This page explains how to record the amendment history of a statute section so CaseGuard can answer "what did s. X say on date D?" (FR-TEMP-5). The machinery is in `services/ai/src/caseguard_ai/temporal/`. Nothing here is law. **No real history goes in until someone has checked it against the amending act texts** (PRD §10.2).
 
+**Where to start:** [`temporal-worksheet.md`](temporal-worksheet.md) lists 11 candidate sections with their current text and the amendment footnotes the Pakistan Code PDFs print for them (#268). They are leads to check, not facts.
+
 ## What gets stored
 
 | Table | One row per | Key fields |
