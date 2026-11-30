@@ -22,7 +22,7 @@ Status = Literal["verified", "needs_review", "unverified"]
 Existence = Literal["pass", "fail"]
 Support = Literal["pass", "uncertain", "fail", "not_run"]
 
-VERIFIER_VERSION = "m2-support-2"  # -2: the judge NLI floor (#270)
+VERIFIER_VERSION = "m2-temporal-1"  # temporal: not_in_force raises repealed (#296)
 
 BLOCKING_FLAGS = frozenset({"overruled", "repealed", "superseded_version", "conflict"})
 NON_BLOCKING_FLAGS = frozenset({"stale", "third_party_source", "headnote_only", "amended_since"})

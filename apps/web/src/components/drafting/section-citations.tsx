@@ -6,7 +6,7 @@ import { CitationChip } from "@/components/research/citation-chip";
 import { parseAnswer } from "@/components/research/markers";
 import { useCitation, type Citation } from "@/components/research/queries";
 import type { Numbered } from "@/components/research/sources-list";
-import { FlagChips, LastVerified } from "@/components/research/trust-details";
+import { FlagChips, LastVerified, TemporalBadge } from "@/components/research/trust-details";
 
 /** The citations marked in `text`, numbered by first appearance, from those known. */
 export function numberedCitations(text: string, known: ReadonlyMap<string, Citation>): Numbered[] {
@@ -17,8 +17,9 @@ export function numberedCitations(text: string, known: ReadonlyMap<string, Citat
     .map((id, i) => ({ citation: known.get(id)!, n: i + 1 }));
 }
 
-// The citations a section's text carries, each with its stored status, flags and last-verified
-// date, drawn with the research chips so a status looks the same everywhere (FR-TRUST-10).
+// The citations a section's text carries, each with its stored status, flags, last-verified
+// date and, for a statute section, its temporal badge, drawn with the research chips so a
+// status looks the same everywhere (FR-TRUST-10).
 export function SectionCitations({
   items,
   onOpen,
@@ -40,7 +41,7 @@ export function SectionCitations({
 
 function CitationRow({ item, onOpen }: { item: Numbered; onOpen: () => void }) {
   const t = useTranslations("Drafting.citations");
-  const { verification, claim, locator } = useCitation(item.citation).data;
+  const { verification, claim, locator, temporal } = useCitation(item.citation).data;
   return (
     <li className="flex flex-wrap items-center gap-2 text-xs">
       <CitationChip citation={item.citation} n={item.n} onOpen={onOpen} />
@@ -49,6 +50,7 @@ function CitationRow({ item, onOpen }: { item: Numbered; onOpen: () => void }) {
       </span>
       <LastVerified at={verification.lastVerifiedAt} />
       <FlagChips flags={verification.flags} />
+      <TemporalBadge temporal={temporal} />
     </li>
   );
 }

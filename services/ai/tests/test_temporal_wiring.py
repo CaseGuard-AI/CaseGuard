@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from caseguard_ai.ingest.load import load as load_corpus
 from caseguard_ai.research.answer import as_of_text
 from caseguard_ai.research.parse import parse_reply
 from caseguard_ai.research.prompts import answer_v2
+from caseguard_ai.research.store import NewCitation
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval
 from caseguard_ai.temporal.curation import read
 from caseguard_ai.temporal.lookup import Coverage, coverage_for
@@ -57,10 +59,10 @@ RESET = (
 db = pytest.mark.skipif(not AI_URL, reason="needs AI_TEST_DATABASE_URL (set in CI)")
 
 
-@pytest.fixture
-def engine() -> Iterator[Engine]:
-    """Overrides ``test_answer.engine`` for the ``ask`` fixture: the fake act, its history and
-    one judgment (decided 2024-05-02)."""
+@contextmanager
+def fake_act_engine() -> Iterator[Engine]:
+    """The fake act, its history and one judgment (decided 2024-05-02); test_drafting uses it
+    too."""
     eng = migrated_engine()
     with eng.begin() as conn:
         conn.execute(text(RESET))  # TRUNCATE is not DELETE: the no-delete trigger allows it
@@ -82,10 +84,19 @@ def engine() -> Iterator[Engine]:
     with eng.begin() as conn:
         conn.execute(text("UPDATE corpus.documents SET retrieved_at = now()"))
     load_history(eng, [read(FIXTURE)])
-    yield eng
-    with eng.begin() as conn:
-        conn.execute(text(RESET))
-    eng.dispose()
+    try:
+        yield eng
+    finally:
+        with eng.begin() as conn:
+            conn.execute(text(RESET))
+        eng.dispose()
+
+
+@pytest.fixture
+def engine() -> Iterator[Engine]:
+    """Overrides ``test_answer.engine`` for the ``ask`` fixture."""
+    with fake_act_engine() as eng:
+        yield eng
 
 
 def _n(message: str, section: str) -> int:
@@ -212,6 +223,9 @@ def test_a_repealed_section_after_its_repeal_is_honest(ask: Any) -> None:
     t = citation["temporal"]
     assert (t["status"], t["curated"], t["historical"]) == ("not_in_force", True, False)
     assert "2018-06-30" in t["message"] and "validFrom" not in t
+    # Not in force on the date: the blocking repealed flag (PRD §7 step 3, #296).
+    assert "repealed" in citation["verification"]["flags"]
+    assert citation["verification"]["status"] == "needs_review"
 
 
 @db
@@ -381,3 +395,43 @@ def test_amendments_since_add_the_flag_and_the_block_is_stored_in_checks() -> No
     assert c.checks["temporal"] == block
     # The flag is non-blocking: support alone decides between verified and needs_review.
     assert c.status in ("verified", "needs_review")
+
+
+def _verify_with(block: dict[str, Any]) -> NewCitation:
+    passage = _passage("4A", 1)
+
+    class _Conn:
+        def execute(self, *_: Any, **__: Any) -> Any:
+            class _R:
+                def first(self) -> Any:
+                    return (1,)
+
+            return _R()
+
+    reply = parse_reply('ANSWER:\nCurrent text of 4A [[p:1]].\nQUOTES:\n[p:1] "current text of 4A"')
+    verified = verify.verify_markers(
+        _Conn(),  # type: ignore[arg-type]
+        reply,
+        {1: passage},
+        support_checker=StubSupportChecker(),
+        allowed_providers=None,
+        languages={},
+        now=datetime.now(UTC),
+        stale_days=None,
+        temporal={passage.chunk_id: block},
+    )
+    (c,) = verified.citations
+    return c
+
+
+def test_a_section_not_in_force_on_the_date_is_flagged_repealed() -> None:
+    c = _verify_with({"status": "not_in_force", "historical": False, "amendmentsSince": []})
+    assert c.checks["support"] == "pass"  # the flag alone blocks it
+    assert "repealed" in c.flags and c.status == "needs_review"
+    assert c.checks["currency"] == "unknown"
+
+
+@pytest.mark.parametrize("status", ["before_coverage", "not_curated", "in_force"])
+def test_other_statuses_raise_no_repealed_flag(status: str) -> None:
+    c = _verify_with({"status": status, "historical": False, "amendmentsSince": []})
+    assert "repealed" not in c.flags
