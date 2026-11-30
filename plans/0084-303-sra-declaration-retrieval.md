@@ -1,4 +1,4 @@
-> **Status:** In review · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** _pending_
+> **Status:** In review · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** [#307](https://github.com/CaseGuard-AI/CaseGuard/pull/307)
 
 # #303: Urdu and Roman-Urdu questions on SRA s.42 reach the gold section
 
