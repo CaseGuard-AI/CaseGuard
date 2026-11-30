@@ -55,9 +55,17 @@ def test_dev_may_grow_but_held_out_may_not(copy: Path) -> None:
     rewrite(copy, "dev", add_pair)
     assert not any("questions, expected" in e for e in ts.check(ts.load(copy), copy).errors)
     rewrite(copy, "dev", lambda rows: rows.__delitem__(slice(56, None)))
-    assert any("dev: 56 questions, expected at least 60" in e for e in ts.check(ts.load(copy), copy).errors)
-    rewrite(copy, "heldout", lambda rows: rows.append({**rows[0], "id": "heldout-900", "question": "Extra?"}))
-    assert any("heldout: 41 questions, expected 40" in e for e in ts.check(ts.load(copy), copy).errors)
+    assert any(
+        "dev: 56 questions, expected at least 60" in e for e in ts.check(ts.load(copy), copy).errors
+    )
+    rewrite(
+        copy,
+        "heldout",
+        lambda rows: rows.append({**rows[0], "id": "heldout-900", "question": "Extra?"}),
+    )
+    assert any(
+        "heldout: 41 questions, expected 40" in e for e in ts.check(ts.load(copy), copy).errors
+    )
 
 
 def test_an_unbalanced_split_is_refused(copy: Path) -> None:

@@ -53,7 +53,7 @@ from caseguard_ai.research.answer import (
     generate,
 )
 from caseguard_ai.research.parse import answer_text
-from caseguard_ai.research.prompts import answer_b0_v1, answer_v1, answer_v2, translate_v1
+from caseguard_ai.research.prompts import answer_b0_v1, answer_v1, answer_v2, translate_v2
 from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.hybrid import Passage, Scope
 from caseguard_ai.retrieval.rrf import RRF_K
@@ -525,7 +525,7 @@ def configuration(
     answer_prompt = answer_v2.VERSION if language else answer_v1.VERSION
     prompts = {"answer": answer_b0_v1.VERSION if config.retrieval == "none" else answer_prompt}
     if language and config.retrieval != "none":
-        prompts["translate"] = translate_v1.VERSION
+        prompts["translate"] = translate_v2.VERSION
     pipeline: dict[str, Any] = {"retrieval": config.retrieval, "rerank": config.rerank}
     if config.retrieval != "none":
         models["embedding"] = {

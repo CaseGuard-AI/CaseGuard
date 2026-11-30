@@ -12,7 +12,10 @@
   ``ai.answer_traces`` (FR-RES-2). It holds ids and scores, never text.
 - The sparse query ORs the question's words, so a natural question ("What is the punishment
   under s. 302 PPC?") matches passages that contain only some of them; ``ts_rank_cd`` ranks
-  those with more matches higher.
+  those with more matches higher, divided by 1 + log(length) (normalisation 1, #303). Without
+  it, long judgments that repeat common words ("court", "plaintiff") crowded short statute
+  sections out of the top 50: on the dev set the gold section reached the sparse list for 43 of
+  58 answerable questions unnormalised and 53 of 58 with it, and SRA s.42 never did unnormalised.
 - **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
   ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
 - **Urdu** (PRD §8.3, #281): ``dense_question`` lets the dense search embed the original
@@ -41,6 +44,9 @@ DENSE_K = 50
 SPARSE_K = 50
 FUSED_K = 20
 FINAL_K = 8
+
+# ts_rank_cd normalisation: divide by 1 + log(document length) (#303).
+SPARSE_RANK_NORMALISATION: Final = 1
 
 RetrievalMode = Literal["dense", "hybrid"]
 DENSE: Final = "dense"
@@ -129,7 +135,7 @@ _DENSE = text(
 _SPARSE = text(
     """
     WITH q AS (SELECT to_tsquery('english', :tsq) AS query)
-    (SELECT 'corpus' AS origin, c.id, ts_rank_cd(c.tsv, q.query) AS rank
+    (SELECT 'corpus' AS origin, c.id, ts_rank_cd(c.tsv, q.query, CAST(:norm AS integer)) AS rank
        FROM corpus.chunks c JOIN corpus.documents d ON d.id = c.document_id, q
       WHERE c.tsv @@ q.query
         AND (CAST(:as_of AS date) IS NULL OR d.kind <> 'judgment' OR d.decided_on IS NULL
@@ -137,7 +143,7 @@ _SPARSE = text(
         AND (CAST(:kinds AS text[]) IS NULL OR d.kind = ANY(CAST(:kinds AS text[])))
       ORDER BY rank DESC LIMIT :k)
     UNION ALL
-    (SELECT 'case' AS origin, cc.id, ts_rank_cd(cc.tsv, q.query) AS rank
+    (SELECT 'case' AS origin, cc.id, ts_rank_cd(cc.tsv, q.query, CAST(:norm AS integer)) AS rank
        FROM ai.case_chunks cc, q
       WHERE cc.tsv @@ q.query
         AND cc.user_id = CAST(:user_id AS uuid)
@@ -231,6 +237,7 @@ def sparse_search(
         return []
     params = {
         "tsq": query,
+        "norm": SPARSE_RANK_NORMALISATION,
         "k": k,
         "as_of": law_as_of,
         "kinds": _kinds(kinds),

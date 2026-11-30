@@ -19,7 +19,7 @@ from caseguard_ai.eval.testset import ROOT as TESTSET
 from caseguard_ai.research import answer
 from caseguard_ai.research.language import detect
 from caseguard_ai.research.parse import parse_reply
-from caseguard_ai.research.prompts import answer_v1, answer_v2, translate_v1
+from caseguard_ai.research.prompts import answer_v1, answer_v2, translate_v1, translate_v2
 from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval, Scope
 from caseguard_ai.trust import existence, verify
@@ -102,7 +102,7 @@ class _Engine:
 
 
 def _scripted(messages: list[dict[str, str]]) -> str:
-    if messages[0]["content"] == translate_v1.SYSTEM:
+    if messages[0]["content"] == translate_v2.SYSTEM:
         return f"English: {ENGLISH}\n"
     return "NOT_ANSWERABLE"
 
@@ -138,12 +138,12 @@ def test_a_roman_urdu_question_is_translated_and_both_versions_are_kept(
 ) -> None:
     g, gateway, seen = _generate(monkeypatch, ROMAN)
     (call,) = gateway.calls  # nothing retrieved, so only the translation ran
-    assert call[0]["content"] == translate_v1.SYSTEM
+    assert call[0]["content"] == translate_v2.SYSTEM
     assert call[1]["content"] == f"Question (Roman Urdu): {ROMAN}\nEnglish:"
     assert g.language == "roman_ur" and g.translation == ENGLISH
     assert g.models["question_language"] == "roman_ur"
     assert g.models["question_original"] == ROMAN and g.models["question_en"] == ENGLISH
-    assert g.models["translate_prompt"] == "translate-v1"
+    assert g.models["translate_prompt"] == "translate-v2"
     assert g.models["prompt"] == "answer-v2" and g.models["language"] == "roman_ur"
     # Every search reads the English: bge-m3 embeds Roman Urdu poorly (#292), so the dense
     # search gets no original to embed.
@@ -184,6 +184,17 @@ def test_an_empty_translation_falls_back_to_the_question(monkeypatch: pytest.Mon
     q = answer.Question(uuid.uuid4(), ROMAN, Scope(uuid.uuid4(), uuid.uuid4()))
     english, model = answer.translate(FakeGateway(lambda _m: "  \n"), q, "roman_ur")  # type: ignore[arg-type]
     assert (english, model) == (ROMAN, "qwen2.5:7b")
+
+
+def test_translate_v2_names_the_legal_terms_v1_got_wrong() -> None:
+    # #303: v1 read "dad rasi" as evidence and "mudakhlat-e-beja" as interference.
+    assert "dad rasi = relief" in translate_v2.SYSTEM
+    assert "mudakhlat-e-beja = trespass" in translate_v2.SYSTEM
+    assert "داد رسی" in translate_v2.SYSTEM and "مداخلت بے جا" in translate_v2.SYSTEM
+    # Only the instructions changed: the message and the reply parsing are v1's.
+    assert translate_v2.parse is translate_v1.parse
+    assert translate_v2.user_message("x", "roman_ur") == translate_v1.user_message("x", "roman_ur")
+    assert translate_v1.VERSION == "translate-v1" and translate_v2.VERSION == "translate-v2"
 
 
 def test_translate_v1_reads_one_line() -> None:
@@ -355,13 +366,13 @@ def test_a_roman_urdu_question_end_to_end(ask: Any, engine: Engine) -> None:  # 
     assert citation["verification"]["checks"]["claim_language"] == "en"
     assert ask.support.calls[0][0] == "Qatl-i-amd is punished with death as qisas."
     translate_call, answer_call = ask.gateways[-1].calls
-    assert translate_call[0]["content"] == translate_v1.SYSTEM
+    assert translate_call[0]["content"] == translate_v2.SYSTEM
     assert answer_call[0]["content"] == answer_v2.SYSTEM
     (trace,) = _rows(
         engine, "SELECT models FROM ai.answer_traces WHERE request_id = :r", r=body["requestId"]
     )
     assert trace.models["prompt"] == "answer-v2" and trace.models["translate_prompt"] == (
-        "translate-v1"
+        "translate-v2"
     )
     assert trace.models["question_original"] == question
     assert trace.models["question_en"] == "What is the punishment of qatl-i-amd?"
@@ -403,7 +414,7 @@ def test_a_language_run_records_its_language_and_prompts(tmp_path: Any) -> None:
     assert config["language"] == "ur"
     assert config["prompts"] == {
         "answer": "answer-v2",
-        "translate": "translate-v1",
+        "translate": "translate-v2",
         "support": "support-v1",
     }
     english = ev.configuration("B2", ev.BASELINES["B2"], FakeSettings(), StubSupportChecker())
