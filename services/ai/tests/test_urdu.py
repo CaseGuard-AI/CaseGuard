@@ -145,26 +145,25 @@ def test_a_roman_urdu_question_is_translated_and_both_versions_are_kept(
     assert g.models["question_original"] == ROMAN and g.models["question_en"] == ENGLISH
     assert g.models["translate_prompt"] == "translate-v2"
     assert g.models["prompt"] == "answer-v2" and g.models["language"] == "roman_ur"
-    # Every search reads the English: bge-m3 embeds Roman Urdu poorly (#292), so the dense
-    # search gets no original to embed.
-    assert seen["question"] == ENGLISH and seen["dense_question"] is None
+    # Every search reads the English: bge-m3 embeds Roman Urdu poorly (#292).
+    assert seen["question"] == ENGLISH
 
 
-def test_an_urdu_script_question_keeps_its_original_for_the_dense_search(
+def test_an_urdu_script_question_is_searched_in_english(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     g, _, seen = _generate(monkeypatch, URDU)
     assert g.language == "ur" and g.translation == ENGLISH
-    # The sparse search and the reranker read the English; the dense search embeds the Urdu
-    # script, which bge-m3 ranks as well as the English (#292).
-    assert seen["question"] == ENGLISH and seen["dense_question"] == URDU
+    # Every search reads the English, the dense one included: embedding the Urdu script
+    # missed PPC s.447 where the translation ranked it first (#303).
+    assert seen["question"] == ENGLISH and "dense_question" not in seen
 
 
 def test_an_english_question_is_never_translated(monkeypatch: pytest.MonkeyPatch) -> None:
     g, gateway, seen = _generate(monkeypatch, "What is the punishment of qatl-i-amd?")
     assert gateway.calls == []
     assert g.language == "en" and g.translation is None
-    assert seen["dense_question"] is None
+    assert seen["question"] == "What is the punishment of qatl-i-amd?"
     assert g.models["prompt"] == "answer-v1"
     assert not {"language", "question_language", "question_original"} & set(g.models)
 
@@ -203,7 +202,7 @@ def test_translate_v1_reads_one_line() -> None:
     assert translate_v1.parse("") == ""
 
 
-def test_the_dense_search_embeds_the_original_question(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_every_search_reads_the_question_it_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
     embedded: list[str] = []
     sparse_q: list[str] = []
     reranked: list[str] = []
@@ -228,12 +227,9 @@ def test_the_dense_search_embeds_the_original_question(monkeypatch: pytest.Monke
     monkeypatch.setattr(hybrid, "sparse_search", sparse)
     monkeypatch.setattr(hybrid, "_passages", lambda *_: {})
     scope = Scope(uuid.uuid4(), uuid.uuid4())
-    hybrid.retrieve(None, ENGLISH, scope, Embedder(), Reranker(), dense_question=ROMAN)  # type: ignore[arg-type]
-    assert (embedded, sparse_q, reranked) == ([ROMAN], [ENGLISH], [ENGLISH])
-    embedded.clear()
-    sparse_q.clear()
     hybrid.retrieve(None, ENGLISH, scope, Embedder(), Reranker())  # type: ignore[arg-type]
-    assert (embedded, sparse_q) == ([ENGLISH], [ENGLISH])  # unchanged without it
+    # One query for all three (#303): the dense search no longer takes a separate original.
+    assert (embedded, sparse_q, reranked) == ([ENGLISH], [ENGLISH], [ENGLISH])
 
 
 # ── answer-v2 ──────────────────────────────────────────────────────────────────────────────
