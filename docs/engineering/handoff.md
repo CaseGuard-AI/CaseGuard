@@ -1,6 +1,6 @@
 # Handoff: start here
 
-> **Status:** Living document, updated 2026-11-09 (#147, #15, #16, #21 done). **Whoever finishes an item below updates this page in the same PR**, so the next person always starts from the truth.
+> **Status:** Living document, updated 2026-11-09 (#147, #15, #16, #21 done); §1 refreshed 2026-12-01. **Whoever finishes an item below updates this page in the same PR**, so the next person always starts from the truth.
 
 This page tells whoever picks up work next where the project stands and what to do first. Owners aren't fixed: pick the next free item, assign yourself, and go.
 
@@ -8,11 +8,11 @@ This page tells whoever picks up work next where the project stands and what to 
 
 | Area | State | Read |
 |---|---|---|
-| **Stream A** (`apps/web`, `apps/api`) | **Mostly done:** auth, settings, admin console, Research Hub UI, email. The P1 screens remain (#97–#108). | [Stream A roadmap](stream-a-roadmap.md) |
-| **Data storage** | **Decided, not built.** Hugging Face corpus repo, partitions, snapshot and dump formats, user-upload storage. | [Data-storage spec](data-storage.md), [`CONTEXT.md`](../../CONTEXT.md) |
-| **Collector** (`services/collector`) | **Works on the live sites again** (#147). A `--limit 5` run stores 5 statutes with PDFs and 4 of 5 SHC judgments with files; the fifth answered with a non-PDF and is flagged. Partitions are in (#153). Next: the full `pk-code-seed` and `shc-meta` crawls. | [Collector README](../../services/collector/README.md) |
-| **M1 data/AI path** (#15–#20, #22) | **Schemas done (#15), loader done (#16), chunking and bge-m3 embeddings done (#18), hybrid retrieval done (#19), the answer route done (#20);** model gateway done (#21); next: the end-to-end demo with a real model on the embedded corpus. Until a machine has loaded and embedded the corpus (`pnpm data:load`, `pnpm data:embed`) and an Admin has enabled a provider, its Research Hub answers 503. | [PRD §16.2](../PRD.md#162-milestones) |
-| **Corpus collected so far** | Only a small sample on one laptop (git-ignored `services/collector/data_sample*/`). **Nothing is shared yet.** | #139 (measurements) |
+| **Stream A** (`apps/web`, `apps/api`) | **Done for the prototype:** auth, settings, user keys, admin console, Research Hub, cases, documents, notifications, precedent search, drafting studio and linter screens (#97–#108). | [Stream A roadmap](stream-a-roadmap.md) |
+| **Data storage** | **Built.** Hugging Face corpus repo (#151), snapshots (#152) and dumps (#154), behind `pnpm data:*`. | [Data-storage spec](data-storage.md), [`CONTEXT.md`](../../CONTEXT.md) |
+| **Collector** (`services/collector`) | **Works on the live sites** (#147), by partition (#153). The Supreme Court blocks automated access, so it stays disabled (#17). | [Collector README](../../services/collector/README.md) |
+| **AI path** (`services/ai`) | **Built:** load, embed, hybrid retrieval, answers with the existence and support checks, model gateway, knowledge graph and precedent search, drafting, linter, document ingestion, Urdu / Roman-Urdu flow, temporal machinery (no curated histories yet), eval runner (B0/B1/B2). The held-out test set is frozen (#22). | [PRD §16.2](../PRD.md#162-milestones), [CHANGELOG](../../CHANGELOG.md) |
+| **Corpus** | Shared as dump `dumps/2026-11-28-4` (tag `eval-frozen-2`): seed statutes and SHC judgments, 56,658 documents. Restore it with `pnpm data:pull -- --dump latest`. | [Guide §4](../../GUIDE.md#4-data), [session handoff](session-handoff.md) |
 
 **Measured facts that shape the work (from #139):**
 - PDFs average about 270 KB, and **none of the 37 sampled were scans**, so OCR is a fallback, not a main stage.
@@ -76,6 +76,7 @@ Full rules: [Contributing](../../CONTRIBUTING.md), [Branching & release](branchi
 | Document | For |
 |---|---|
 | [PRD](../PRD.md) | Scope, priorities, requirements, milestones |
+| [Guide](../../GUIDE.md) | How to run everything, what each part does, every script, checks, eval and troubleshooting |
 | [Data-storage spec](data-storage.md) | Where the corpus, dumps and uploads live, and the planned `data:*` commands |
 | [`CONTEXT.md`](../../CONTEXT.md) | Glossary: partition, corpus snapshot, corpus dump, integrator, user upload |
 | [Collector README](../../services/collector/README.md) | Sources, data model, CLI, known limitations |

@@ -22,7 +22,7 @@ pnpm db:up                       # Postgres 17 + pgvector in Docker, or: pnpm db
 pnpm dev                         # web :3000 · api :4000 · ai :8000
 ```
 
-Running without Docker, the tools to install, and pgvector on Windows are all covered in [`docs/engineering/local-setup.md`](docs/engineering/local-setup.md).
+Then run the migrations (`pnpm db:migrate`, `pnpm db:migrate:ai`). [`GUIDE.md`](GUIDE.md) covers the rest: loading the corpus, every script, the checks before a PR, evaluation and troubleshooting. Running without Docker, the tools to install, and pgvector on Windows are all covered in [`docs/engineering/local-setup.md`](docs/engineering/local-setup.md).
 
 ## Workflow
 
