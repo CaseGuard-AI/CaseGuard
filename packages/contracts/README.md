@@ -12,7 +12,7 @@ The **source of truth** for every interface between services ([ADR-0002](../../d
 
 - A change to a contract goes in its **own PR**, reviewed by the producer *and* the consumer streams.
 - A breaking change needs a `!` in the PR title (`feat(contracts)!: …`) and a version bump in the path.
-- Clients and types are **generated** into `generated/` (TypeScript via `openapi-typescript`, Python via `datamodel-code-generator`). Never edit them by hand.
+- TypeScript types for `api.v1` are **generated** into `generated/` with `openapi-typescript`. Never edit them by hand. Nothing is generated for Python: services/ai writes its Pydantic models by hand against `ai.v1.yaml`.
 - CI lints every spec with Redocly once `openapi/*.yaml` exists.
 
 ## Conventions

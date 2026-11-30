@@ -63,7 +63,7 @@ pnpm data:push -- --snapshot shc-civil               # then publish
 **Uploading the database** (#154; only after `pnpm data:embed` has finished): run `pnpm data:dump`.
 - It refuses an unfinished embed, and builds `corpus.dump` + `manifest.json` in `services/ai/.dumps/<today>/`.
 - It asks before publishing to a new `dumps/<date>[-N]/`, and moves `dumps/LATEST` and tags it.
-- Use `-- --freeze eval-frozen-1` for the dump behind an evaluation.
+- Use `-- --freeze eval-frozen-N` for the dump behind an evaluation. The current pin is `eval-frozen-2` ([`eval/testset/README.md`](../../eval/testset/README.md)), so the next one is `eval-frozen-3`.
 - Don't upload a `pg_dump` by hand: `data:pull` can't restore it.
 
 **Downloading the database** (about 255 MB; the restore takes a few minutes):
@@ -139,7 +139,7 @@ The embedder, the reranker and the NLI checker download on first use: about 4.6 
   - work off `staging`, one concern per PR, PR base `staging` (never `main`);
   - squash-merge with `--match-head-commit`, and never delete branches;
   - the repo lead normally approves merges.
-- **Plans** go in `plans/NNNN-<issue>-<slug>.md`. 0038 is the latest.
+- **Plans** go in `plans/NNNN-<issue>-<slug>.md`. Run `ls plans/` to find the latest number.
 - **Test databases:** the services/ai tests need `AI_TEST_DATABASE_URL`, pointing at a bootstrapped scratch database, never the dev one (see `services/ai/README.md`).
   - Use `127.0.0.1`, not `localhost`: on Windows, Python stalls on IPv6.
 - **Existing Docker volumes** need `pnpm db:rebootstrap` once, then `pnpm db:migrate:ai`.

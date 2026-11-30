@@ -49,7 +49,7 @@ pnpm dev:web          # http://localhost:3000 → redirects to /en or /ur
 - **Answers are plain text.** `markers.ts` turns `[[c:<id>]]` into numbered chips and drops a marker with no matching citation. There's no Markdown and no `dangerouslySetInnerHTML`.
 - **Content keeps its own language (FR-RES-10).** The answer, each quote and each excerpt get `lang`/`dir` from their own `Language` (`src/lib/language.ts`), not the UI locale, and are never translated.
 - The official link renders only for `http(s)` URLs (`safeUrl`), with `target="_blank" rel="noopener noreferrer"`.
-- Until services/ai has `research/answer` (#20), the live stack answers every question with 503. Browser checks mock the ask, citation and source calls with Playwright `page.route`. To check the AI-off (403) state, turn AI off for the user in `/admin`.
+- The live stack answers questions through services/ai. A question gets a 503 when no model provider is enabled in `/admin`, or when services/ai fails or isn't ready (for example, the corpus isn't embedded). Browser checks mock the ask, citation and source calls with Playwright `page.route`. To check the AI-off (403) state, turn AI off for the user in `/admin`.
 
 ## Admin console
 

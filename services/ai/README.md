@@ -68,7 +68,8 @@ Every LLM call goes through `gateway/client.py::ModelGateway.chat(role, messages
 - **Failures:** one retry on 429/5xx/timeout (honouring `Retry-After`, up to 10 s), then `GatewayError` (→ 503).
   - An empty answer (a reasoning model out of budget) is an error, not an empty reply.
   - Keys are never logged, printed or included in errors.
-- **Not here yet:** user API keys (#92, #93). Embeddings and the reranker run in-process, not through the gateway (ADR-0008).
+- **User API keys (FR-SET-2, ADR-0009, #94):** apps/api stores them and sends one per request as `credential` (`providerId`, `model`, `apiKey`) on `research/answer` and `drafting/sections`. `api/v1.py` returns 400 unless the provider is in `allowedProviders` and is a cloud preset. The key then replaces the generation role's provider for that request only (`generation_override`), and the gateway checks the allow-list again. services/ai never stores or logs it.
+- Embeddings, the reranker and the NLI support model run in-process, not through the gateway (ADR-0008).
 
 ## Database: `corpus` and `ai` schemas (Alembic)
 
@@ -175,10 +176,11 @@ pnpm data:pull -- --dump latest|<date>[-N]|eval-frozen-N [--from DIR] [--yes]  #
 
 1. **Allow-list first:** with no configured generation provider in `allowedProviders`, the answer is 503 before any work (SEC-11).
 2. **Retrieve** the best 8 passages (#19).
-3. **Generate** with prompt `answer-v1` (`research/prompts/`). The model cites with `[[p:N]]` and gives one verbatim quote per passage, or replies `NOT_ANSWERABLE`.
+3. **Generate** with prompt `answer-v1` (`research/prompts/`), or `answer-v2` for an Urdu or Roman-Urdu answer (#281). The model cites with `[[p:N]]` and gives one verbatim quote per passage, or replies `NOT_ANSWERABLE`.
 4. **Check existence** (`trust/existence.py`): the passage was retrieved, its document exists, and the quote is a verbatim span. Only whitespace is forgiven, because PDF line breaks fall mid-sentence. The stored quote is the source's own text.
-5. **Decide the status** (`trust/status.py`, PRD §7.2). M1 has no support check, so citations are `needs_review` (existence passed) or `unverified` (it failed), never `verified`. `headnote_only` and `third_party_source` are flagged.
-6. **Store** the trace, citations and verifications in one transaction, then build the response from what was read back. Markers become `[[c:<citationId>]]`.
+5. **Check support** (`trust/support.py`, FR-TRUST-3), only for citations that passed existence. A multilingual NLI model scores the claim against the quote: `pass`, `fail` or `uncertain`. When NLI is uncertain and the allow-list reaches a judge provider, the LLM judge (prompt `support-v1`) decides, but its `pass` counts only above `SUPPORT_LLM_PASS_FLOOR` (#270). `trust/verify.py` runs both checks for answers and drafting.
+6. **Decide the status** (`trust/status.py`, PRD §7.2): `verified` (existence and support pass, no blocking flag), `needs_review` (existence passed, but support didn't pass or a blocking flag is set) or `unverified` (existence failed). `headnote_only` and `third_party_source` are flagged.
+7. **Store** the trace, citations and verifications in one transaction, then build the response from what was read back. Markers become `[[c:<citationId>]]`.
 
 - **Unanswerable** (nothing retrieved, `NOT_ANSWERABLE`, or no valid citation): `answerable: false`, no citations.
 - **Errors:** 503 problem+json when no provider is allowed, the provider fails, or the corpus isn't embedded. 400 for an invalid request (fields named, the question never echoed).
@@ -248,13 +250,23 @@ src/caseguard_ai/
   main.py        app factory, /health, /ready
   config.py      pydantic-settings (env → .env files)
   security.py    service-token guard for /ai/v1
-  api/v1.py      /ai/v1 router: add feature routers here
-  gateway/       model gateway (ADR-0005); check.py = provider connectivity check
-  linter/        procedural linter (ADR-0012): rules/*.yaml, rules.py, engine.py, router.py
+  api/           /ai/v1 routers (v1.py), dependencies, problem+json errors
   db/            tables.py (corpus + ai), engine.py
+  drafting/      drafting templates and section assist (#212)
+  eval/          test set checks and the B0/B1/B2 eval runner
+  gateway/       model gateway (ADR-0005); check.py = provider connectivity check
+  graph/         knowledge graph build, citation parsing, traversal (#210)
+  ingest/        load, chunk, embed, corpus dumps, document ingestion (#16, #18, #154, #253)
+  linter/        procedural linter (ADR-0012): rules/*.yaml, rules.py, engine.py, router.py
+  precedents/    graph-derived precedent search (ADR-0011)
+  research/      answering questions, language detection, prompts (#20, #281)
+  retrieval/     hybrid retrieval, RRF, reranker, corpus guard (#19)
+  taxonomy/      case taxonomy rules and the area classifier (#164, #200)
+  temporal/      section versions, curation loader, as-of lookup (#275, #283)
+  trust/         existence and support checks, citation status (PRD §7)
 migrations/      Alembic revisions (alembic.ini beside it)
 tests/
 Dockerfile       production image (uv, non-root, healthcheck)
 ```
 
-Add new capabilities as modules beside `api/` (for example `retrieval/`, `trust/`, `graph/`, `temporal/`, `gateway/`), each with its own tests. Dependencies such as LangGraph or embeddings are added with `uv add` in the PR that first needs them.
+Add a new capability as its own package beside these, with its own tests. Dependencies such as LangGraph or embeddings are added with `uv add` in the PR that first needs them.
