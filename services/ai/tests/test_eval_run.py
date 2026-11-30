@@ -611,7 +611,7 @@ def test_the_cli_defaults_to_dev_and_b2() -> None:
 
 def test_the_split_files_load() -> None:
     path, rows = ev.load_rows(heldout=False)
-    assert path.name == "dev.jsonl" and len(rows) == 60
+    assert path.name == "dev.jsonl" and len(rows) >= 60
     path, rows = ev.load_rows(heldout=True)
     assert path.name == "heldout.jsonl" and len(rows) == 40
     assert ev.testset_state(path, "heldout")["matches_frozen"] is True

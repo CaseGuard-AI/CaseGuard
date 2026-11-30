@@ -19,7 +19,7 @@ def test_the_committed_test_set_passes_the_structural_check() -> None:
 
 def test_the_committed_splits_follow_prd_section_11() -> None:
     sets = ts.load()
-    assert {k: len(v) for k, v in sets.items()} == {"dev": 60, "heldout": 40}
+    assert len(sets["dev"]) >= 60 and len(sets["heldout"]) == 40
     every = [r for rows in sets.values() for r in rows]
     assert sum(not r["answerable"] for r in every) == 10
     assert sum("urdu" in r for r in every) >= 15
@@ -43,6 +43,21 @@ def test_a_question_in_both_splits_is_refused(copy: Path) -> None:
     dev_q = ts.load(copy)["dev"][0]["question"]
     rewrite(copy, "heldout", lambda rows: rows[0].update(question=dev_q.upper() + "  "))
     assert any("same question" in e for e in ts.check(ts.load(copy), copy).errors)
+
+
+def test_dev_may_grow_but_held_out_may_not(copy: Path) -> None:
+    def add_pair(rows: list[dict[str, Any]]) -> None:
+        civil = next(r for r in rows if r["domain"] == "civil" and r["answerable"])
+        criminal = next(r for r in rows if r["domain"] == "criminal" and r["answerable"])
+        rows.append({**civil, "id": "dev-900", "question": "Extra civil row?"})
+        rows.append({**criminal, "id": "dev-901", "question": "Extra criminal row?"})
+
+    rewrite(copy, "dev", add_pair)
+    assert not any("questions, expected" in e for e in ts.check(ts.load(copy), copy).errors)
+    rewrite(copy, "dev", lambda rows: rows.__delitem__(slice(56, None)))
+    assert any("dev: 56 questions, expected at least 60" in e for e in ts.check(ts.load(copy), copy).errors)
+    rewrite(copy, "heldout", lambda rows: rows.append({**rows[0], "id": "heldout-900", "question": "Extra?"}))
+    assert any("heldout: 41 questions, expected 40" in e for e in ts.check(ts.load(copy), copy).errors)
 
 
 def test_an_unbalanced_split_is_refused(copy: Path) -> None:
