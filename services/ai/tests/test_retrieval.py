@@ -21,6 +21,7 @@ from caseguard_ai.config import _sqlalchemy_url
 from caseguard_ai.ingest.embed import run
 from caseguard_ai.ingest.embedder import HashEmbedder
 from caseguard_ai.ingest.load import load
+from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.guard import CorpusNotReady, EmbeddingMismatch
 from caseguard_ai.retrieval.hybrid import Retrieval, Scope, retrieve, ts_query
 from caseguard_ai.retrieval.reranker import OverlapReranker
@@ -49,6 +50,15 @@ def test_the_sparse_query_ors_plain_words_only() -> None:
     )
     assert ts_query("bail' & !(x | y) <-> :*") == "bail | x | y"
     assert ts_query("?!") == ""
+
+
+def test_the_sparse_rank_is_length_normalised_in_both_branches() -> None:
+    # #303: unnormalised ts_rank_cd let long judgments crowd short statute sections out.
+    assert hybrid.SPARSE_RANK_NORMALISATION == 1
+    sql = hybrid._SPARSE.text
+    assert sql.count("ts_rank_cd(") == 2
+    assert sql.count("ts_rank_cd(c.tsv, q.query, CAST(:norm AS integer))") == 1
+    assert sql.count("ts_rank_cd(cc.tsv, q.query, CAST(:norm AS integer))") == 1
 
 
 def test_the_overlap_reranker_scores_shared_words() -> None:

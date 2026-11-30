@@ -4,7 +4,8 @@
     uv run python -m caseguard_ai.eval.testset freeze
     pnpm eval:testset -- check --corpus
 
-The test set is ``eval/testset/dev.jsonl`` (60 questions) and ``heldout.jsonl`` (40). Each row is
+The test set is ``eval/testset/dev.jsonl`` (at least 60 questions; it grows when a bug needs new
+repro rows, #303) and ``heldout.jsonl`` (exactly 40, frozen). Each row is
 an extractive question whose ground truth is a statute section, so it can be checked mechanically
 (PRD §11): ``gold`` names the act, the section and its heading, and ``reference_answer`` quotes the
 section. Unanswerable rows (about 10%) have no gold and list ``absent_terms``, phrases that occur
@@ -32,7 +33,10 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[5] / "eval" / "testset"
+# Minimum size per split. The held-out split is frozen at exactly this size; dev may grow, since a
+# held-out failure is reproduced on new dev rows rather than tuned on (#303).
 SPLITS = {"dev": 60, "heldout": 40}
+GROWABLE = frozenset({"dev"})
 FROZEN = "FROZEN.sha256"
 
 # Gold act code → the start of its corpus.documents title.
@@ -141,8 +145,10 @@ def check(sets: dict[str, list[dict[str, Any]]], root: Path = ROOT) -> Report:
     for split, rows in sets.items():
         for row in rows:
             r.errors += validate_row(split, row)
-        if len(rows) != SPLITS[split]:
-            r.errors.append(f"{split}: {len(rows)} questions, expected {SPLITS[split]}")
+        want = SPLITS[split]
+        if len(rows) < want if split in GROWABLE else len(rows) != want:
+            expected = f"at least {want}" if split in GROWABLE else str(want)
+            r.errors.append(f"{split}: {len(rows)} questions, expected {expected}")
         ids = Counter(row.get("id") for row in rows)
         r.errors += [f"{split}: duplicate id {i}" for i, n in ids.items() if n > 1]
         domains = Counter(row.get("domain") for row in rows)

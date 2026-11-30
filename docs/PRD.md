@@ -371,7 +371,7 @@ Every chunk carries provenance (source, URL, section ID, document ID, `headnote_
 
 1. Detect the language: English, Urdu script or Roman Urdu.
 2. For Urdu or Roman Urdu, translate the query to English with the configured model. Keep both versions in the audit record.
-3. Retrieve with the English query. For Urdu script, the dense retriever also receives the original query, because the embeddings are multilingual. A Roman-Urdu question is searched in English throughout: measured on the dev set, bge-m3 never ranked the gold section in its top 50 for the Roman-Urdu text, against #1–2 for the English (#292).
+3. Retrieve with the English query, in every search. Measured on the dev set, bge-m3 never ranked the gold section in its top 50 for Roman-Urdu text, against #1–2 for the English (#292); for Urdu script the English was never ranked worse than the original and sometimes was the only one to find the section (#303).
 4. Generate the answer in the user's language. **Legal quotations stay verbatim in the source language** (`FR-RES-10`), and legal terms of art may keep the English term in brackets.
 5. Run the trust layer on the claims, using the English claim text internally.
 

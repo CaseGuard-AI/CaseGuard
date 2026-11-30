@@ -12,13 +12,15 @@
   ``ai.answer_traces`` (FR-RES-2). It holds ids and scores, never text.
 - The sparse query ORs the question's words, so a natural question ("What is the punishment
   under s. 302 PPC?") matches passages that contain only some of them; ``ts_rank_cd`` ranks
-  those with more matches higher.
+  those with more matches higher, divided by 1 + log(length) (normalisation 1, #303). Without
+  it, long judgments that repeat common words ("court", "plaintiff") crowded short statute
+  sections out of the top 50: on the dev set the gold section reached the sparse list for 43 of
+  58 answerable questions unnormalised and 53 of 58 with it, and SRA s.42 never did unnormalised.
 - **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
   ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
-- **Urdu** (PRD §8.3, #281): ``dense_question`` lets the dense search embed the original
-  Urdu-script question while the sparse search and the reranker read its English translation.
-  Research passes it for Urdu script only; a Roman-Urdu question is searched in English
-  throughout, because bge-m3 misses on Roman Urdu (#292).
+- **Urdu** (PRD §8.3, #281): research passes the English translation of an Urdu or
+  Roman-Urdu question, and every search reads it. Embedding the original missed the gold
+  section on Roman Urdu (#292) and, less often, on Urdu script (#303).
 """
 
 from __future__ import annotations
@@ -41,6 +43,9 @@ DENSE_K = 50
 SPARSE_K = 50
 FUSED_K = 20
 FINAL_K = 8
+
+# ts_rank_cd normalisation: divide by 1 + log(document length) (#303).
+SPARSE_RANK_NORMALISATION: Final = 1
 
 RetrievalMode = Literal["dense", "hybrid"]
 DENSE: Final = "dense"
@@ -129,7 +134,7 @@ _DENSE = text(
 _SPARSE = text(
     """
     WITH q AS (SELECT to_tsquery('english', :tsq) AS query)
-    (SELECT 'corpus' AS origin, c.id, ts_rank_cd(c.tsv, q.query) AS rank
+    (SELECT 'corpus' AS origin, c.id, ts_rank_cd(c.tsv, q.query, CAST(:norm AS integer)) AS rank
        FROM corpus.chunks c JOIN corpus.documents d ON d.id = c.document_id, q
       WHERE c.tsv @@ q.query
         AND (CAST(:as_of AS date) IS NULL OR d.kind <> 'judgment' OR d.decided_on IS NULL
@@ -137,7 +142,7 @@ _SPARSE = text(
         AND (CAST(:kinds AS text[]) IS NULL OR d.kind = ANY(CAST(:kinds AS text[])))
       ORDER BY rank DESC LIMIT :k)
     UNION ALL
-    (SELECT 'case' AS origin, cc.id, ts_rank_cd(cc.tsv, q.query) AS rank
+    (SELECT 'case' AS origin, cc.id, ts_rank_cd(cc.tsv, q.query, CAST(:norm AS integer)) AS rank
        FROM ai.case_chunks cc, q
       WHERE cc.tsv @@ q.query
         AND cc.user_id = CAST(:user_id AS uuid)
@@ -231,6 +236,7 @@ def sparse_search(
         return []
     params = {
         "tsq": query,
+        "norm": SPARSE_RANK_NORMALISATION,
         "k": k,
         "as_of": law_as_of,
         "kinds": _kinds(kinds),
@@ -289,7 +295,6 @@ def retrieve(
     kinds: Sequence[str] | None = None,
     mode: RetrievalMode = HYBRID,
     rerank: bool = True,
-    dense_question: str | None = None,
 ) -> Retrieval:
     """The best ``final_k`` passages for ``question`` within ``scope``, best first. With
     ``law_as_of``, judgments decided after that date are left out (FR-RES-11). With ``kinds``,
@@ -298,15 +303,9 @@ def retrieve(
     ``mode`` and ``rerank`` exist for the evaluation baselines (PRD §11, #276); the defaults
     are the production pipeline. ``mode="dense"`` runs no sparse search and no fusion: the
     dense list is the candidate list. ``rerank=False`` keeps the candidates in their ranked
-    order instead of scoring them with the cross-encoder.
-
-    ``dense_question`` is what the dense search embeds instead of ``question`` (PRD §8.3 step
-    3, #281): an Urdu-script question's original text, since the embeddings are multilingual,
-    while ``question`` is its English translation for the sparse search (English full-text) and
-    the cross-encoder. Without it, both searches use ``question``. Roman Urdu isn't passed here:
-    bge-m3 misses on it (#292)."""
+    order instead of scoring them with the cross-encoder."""
     check_corpus(conn, embedder)
-    (query_vector,) = embedder.embed([dense_question or question])
+    (query_vector,) = embedder.embed([question])
     dense = dense_search(conn, query_vector, scope, dense_k, law_as_of, kinds)
     sparse: list[tuple[Key, float]] = []
     fused: list[tuple[Key, float]] = []
