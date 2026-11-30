@@ -1,4 +1,4 @@
-> **Status:** In progress · **Issue:** [#292](https://github.com/CaseGuard-AI/CaseGuard/issues/292) · **PR:** -
+> **Status:** Done · **Issue:** [#292](https://github.com/CaseGuard-AI/CaseGuard/issues/292) · **PR:** -
 
 # #292: Roman-Urdu questions reach the gold section
 
@@ -30,5 +30,17 @@ So the cause is (b) alone. The translations are right, and `translate-v2` isn't 
 - #293, the full measured run including `--heldout`.
 
 ## Verification
-- `pytest tests/test_urdu.py tests/test_eval_run.py tests/test_temporal_wiring.py` and `ruff` are green locally.
-- On Colab, on this branch: B2 on the 7 dev rows in `en`, `ur` and `roman_ur`, then `compare-lang`. Done when roman_ur matched M/7 is at the ur level.
+- Locally: the full `services/ai` suite gives 504 passed and 244 skipped (the DB tests, with no local Postgres). The known Pillow TIFF test is deselected. `ruff` is clean.
+- On Colab (T4, `17b866b`, `dumps/2026-11-28-4`, NIM `nemotron-3.5-super-vl-120b-a12b`, 2026-11-30): B2 on the 7 dev rows with phrasings.
+
+| Run | correct | gold-in-ctx | precision | compare-lang vs en |
+|---|---|---|---|---|
+| en | 7/7 | 1.000 | 0.579 | - |
+| ur | 6/7 | 1.000 | 0.688 | matched 5/6 |
+| roman_ur | **7/7** (was 1/3) | **1.000** (was 1/3) | 0.636 | **matched 5/7** (was 1/3) |
+
+  - The ur error on `dev-026` is a NIM flake ("empty answer (the model used its whole budget reasoning)"), and the ur path didn't change.
+  - Both roman_ur "differs" rows cite the gold section and differ only in extra side citations:
+    - `dev-040`: en also cites CA s.53 and SRA s.19, and ur differs the same way;
+    - `dev-049`: roman_ur adds LA s.4.
+  - Roman Urdu is now at the Urdu-script level, which was the issue's done-when.
