@@ -1,4 +1,4 @@
-> **Status:** Done · **Issue:** [#292](https://github.com/CaseGuard-AI/CaseGuard/issues/292) · **PR:** -
+> **Status:** Done · **Issue:** [#292](https://github.com/CaseGuard-AI/CaseGuard/issues/292) · **PR:** [#302](https://github.com/CaseGuard-AI/CaseGuard/pull/302)
 
 # #292: Roman-Urdu questions reach the gold section
 
