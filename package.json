@@ -48,8 +48,8 @@
     "screenshots:typecheck": "tsc -p scripts/screenshots/tsconfig.json"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.0",
-    "@types/node": "24.19.2",
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.19.4",
     "concurrently": "^10.0.7",
     "typescript": "6.0.3"
   },
