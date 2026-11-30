@@ -517,3 +517,32 @@ The two ran one after the other, because both change `answer.py` and `hybrid.py`
 - **Environment.**
   - The Chrome extension is on a different account from Colab, so Colab was driven through Playwright, with the user signing in.
   - The local Postgres on 5433 was down, so the DB tests ran in CI. The #296 agent also used a throwaway pgvector container.
+
+### #303 Urdu SRA s.42 retrieval, GUIDE.md (2026-12-01)
+- **Merged:** #304 (#296), #305 (closed #293), #306 (`GUIDE.md` and the README refresh) and #307 (#303).
+- **#303 (PR #307, plan 0084).** The held-out row was not read. New dev rows `dev-061`/`dev-062` (SRA s.42) and `dev-063`/`dev-064` (PPC s.411, s.447) reproduced it. A Colab diagnosis (T4, `dumps/2026-11-28-4`, NIM) found three causes:
+  - The sparse search never ranked SRA s.42 in its top 50, in any language. Unnormalised `ts_rank_cd` favoured long judgments. A retrieval-only sweep over the 58 answerable dev rows in English:
+
+| `ts_rank_cd` normalisation | Gold in sparse top 50 | Gold in final 8 |
+|---|---|---|
+| 0 (before) | 43/58 | 54/58 |
+| **1** (chosen) | **53/58** | 54/58 |
+| 2 | 50/58 | 54/58 |
+| 32 | 43/58 | 54/58 |
+
+  - `translate-v1` read *dad rasi* as "evidence" and *mudakhlat-e-beja* as "interference"; `translate-v2` adds a legal glossary.
+  - Embedding the Urdu-script original was never better than the English translation and missed PPC s.447 on `dev-064`, so every search now reads the translation.
+- **Measured** (B2, the 11 phrased dev rows, commit `93030ba`):
+
+| Run | correct | gold in context | precision | compare-lang vs en |
+|---|---|---|---|---|
+| en | 10/11 | 0.909 | 0.750 | - |
+| ur | 10/11 | 1.000 | 0.778 | matched 7/10 |
+| roman_ur | 11/11 | 1.000 | 0.667 | matched 7/11 |
+
+  - The ur error on `dev-040` is the NIM empty-answer flake.
+  - "differs" rows only add or drop side citations, or are rows English misses.
+  - Still open: `dev-062` misses in English (#308); the `heldout-031` recheck is for the next measured run.
+- **Environment.**
+  - Colab through Playwright: Monaco auto-indents multi-line inserts, so code goes in as one `exec(base64...)` line. A fresh VM ran setup steps 1–6 in about 8 minutes.
+  - The local machine had under 1 GB of RAM free, so no model runs locally.

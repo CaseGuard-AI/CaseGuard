@@ -1,4 +1,4 @@
-> **Status:** In review · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** [#307](https://github.com/CaseGuard-AI/CaseGuard/pull/307)
+> **Status:** Done · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** [#307](https://github.com/CaseGuard-AI/CaseGuard/pull/307)
 
 # #303: Urdu and Roman-Urdu questions on SRA s.42 reach the gold section
 
@@ -35,7 +35,7 @@ A scratch script ranked the gold chunk in the dense, sparse, fused, reranked and
 - Tests in `test_retrieval.py`, `test_urdu.py` and `test_eval_testset.py`. The texts updated are PRD §8.3 step 3, `eval/README.md` and the docstrings.
 
 ## Out of scope
-- **dev-062 in English still misses.** Dense search doesn't rank the proviso, and sparse ranks it 16th, which isn't enough to get it into the fused top 20. This is an English retrieval limit, not a language gap. Possible follow-ups: a larger `FUSED_K`, or a dense query expanded with the statute's wording.
+- **dev-062 in English still misses (#308).** Dense search doesn't rank the proviso, and sparse ranks it 16th, which isn't enough to get it into the fused top 20. This is an English retrieval limit, not a language gap. Possible follow-ups: a larger `FUSED_K`, or a dense query expanded with the statute's wording.
 - The held-out recheck (`heldout-031`) belongs to the next measured FR-LANG-1 run.
 
 ## Verification
