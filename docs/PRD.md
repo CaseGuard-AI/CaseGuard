@@ -177,10 +177,15 @@ Status is **evidenced status only**: it describes what exists in a repository an
 | Component | Status | Evidence |
 |---|---|---|
 | Research, proposal, competitor review | Done | Proposal and Deliverable II |
-| Data collector | **Partial** | [`CaseGuard-AI/data_collector`](https://github.com/CaseGuard-AI/data_collector): Pakistan Code, SHC and FSC scrapers with 116 tests and provenance-first design. The only stored run is a demo of **3 statutes**. SCP is scaffolded and unproven. LHC is disabled (robots.txt). No Urdu extraction. |
-| Frontend | **Mock prototype** | [`CaseGuard-AI/high_level_design`](https://github.com/CaseGuard-AI/high_level_design): Lovable-generated TanStack Start + Vite app with 17 routes, mock data and no backend. A visual reference for the Next.js rebuild. |
+| Data collector | **Works on the live sites** | `services/collector`: Pakistan Code and SHC work on the live sites (#147), crawled by partition (#153) and shared as snapshots (#152). SCP blocks automated access, so it stays disabled (#17). LHC is disabled (robots.txt). No Urdu extraction. |
+| Frontend | **Built** | `apps/web` (Next.js): auth, settings, user keys, admin console, Research Hub, cases, documents, notifications, precedent search, drafting studio and linter (#97–#108). |
 | Figma low-level design | In progress | External |
-| Express API, FastAPI AI service, retrieval, graph, temporal, trust layer, evaluation, auth, deployment | **Not started** | — |
+| Express API, auth | **Built** | `apps/api`: auth with roles, per-user AI access, provider allow-list, user API keys (FR-SET-2), cases, documents, drafts, lint reports, audit records |
+| FastAPI AI service, hybrid retrieval, trust layer | **Built** | `services/ai`: load, embed, hybrid retrieval with RRF and reranking, answers with the existence and support checks, model gateway, Urdu / Roman-Urdu flow, document ingestion. See CHANGELOG |
+| Knowledge graph | **Partial** | Graph tables, graph build and graph-derived precedent search (#210). The graph step in answers (§9.3, FR-RES-3) is not built |
+| Temporal | **Partial** | Tables, loader and as-of lookup used by answers (#275, #283). No curated section histories yet |
+| Evaluation | **Partial** | Test set frozen (#22, corpus `eval-frozen-2`); eval runner for B0, B1 and B2. The Full baseline (B2 + graph) and RAGAS are not run |
+| Deployment | **Partial** | Docker Compose stack and CI. No deployed demo |
 
 ---
 

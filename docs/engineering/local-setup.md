@@ -4,11 +4,11 @@ CaseGuard runs **with or without Docker**. Production and CI use containers. For
 
 | Part | Runs natively with | Port |
 |---|---|---|
-| `apps/web` (Next.js) | Node ≥ 22 + pnpm | 3000 |
-| `apps/api` (Express) | Node ≥ 22 + pnpm | 4000 |
+| `apps/web` (Next.js) | Node ≥ 24 + pnpm | 3000 |
+| `apps/api` (Express) | Node ≥ 24 + pnpm | 4000 |
 | `services/ai` (FastAPI) | Python 3.12 + uv → `services/ai/.venv` | 8000 |
 | `services/collector` | Python 3.12 + uv → `services/collector/.venv` | (CLI) |
-| Database | PostgreSQL 17 + **pgvector**, natively **or** in Docker | 5432 |
+| Database | PostgreSQL 17 + **pgvector**, natively **or** in Docker | 5432 (Docker: `POSTGRES_PORT`, e.g. 5433 if a native Postgres already has 5432; see §3) |
 
 > **`.env` vs `.venv`:** `.env` (repo root) holds configuration and secrets, copied from `.env.example`. `.venv` is a Python virtual environment, one per Python service, created by `uv sync`. Both are git-ignored.
 
@@ -16,7 +16,7 @@ CaseGuard runs **with or without Docker**. Production and CI use containers. For
 
 | Tool | Windows | macOS / Linux |
 |---|---|---|
-| Node.js ≥ 22 LTS | <https://nodejs.org> | `nvm install` (reads `.nvmrc`) |
+| Node.js ≥ 24 LTS | <https://nodejs.org> | `nvm install` (reads `.nvmrc`) |
 | pnpm | `npm i -g pnpm` | `npm i -g pnpm` |
 | uv (manages Python 3.12 and the venvs) | `winget install astral-sh.uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | PostgreSQL 17 *(native DB only)* | EDB installer from postgresql.org | `brew install postgresql@17` / apt |
