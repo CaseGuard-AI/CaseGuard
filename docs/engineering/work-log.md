@@ -483,3 +483,37 @@ The two ran one after the other, because both change `answer.py` and `hybrid.py`
   - The Colab notebook refused the 0003 dump on 0004 code, which PR #291 fixed. Local `pnpm data:pull` still refuses it (#294).
   - Local commands hang on `localhost`, so use `127.0.0.1` in `AI_DATABASE_URL`.
   - A test-database bootstrap had reset the dev role passwords. They're set back to the `.env` values.
+
+### #292 Roman-Urdu retrieval, the FR-LANG-1 measured run (#293), temporal follow-ups (#296) (2026-11-30)
+- **#292 (PR #302, plan 0081).** The cause was the dense search, not `translate-v1`. A diagnosis on Colab ranked the gold section three ways for the 7 dev rows:
+  - Roman Urdu: the translation was correct on 7/7, but with the original embedded the gold section was in bge-m3's dense top 50 on **0/7**. With the English embedded it ranked #1–2 on 7/7.
+  - Urdu script: the original was already #1–2 on 7/7.
+  - So only Urdu script now passes its original to the dense search. Roman Urdu is searched in English throughout.
+- **#293, FR-LANG-1 measured run** (plan 0083). Colab T4 driven through Playwright, `dumps/2026-11-28-4`, B2, NIM `nemotron-3.5-super-vl-120b-a12b`. The code is `17b866b`, which equals staging `6c47161` for `services/ai` and the test set.
+
+| Split | Run | correct | precision | gold in context | p50 ms | compare-lang vs en |
+|---|---|---|---|---|---|---|
+| dev (7) | en | 1.000 | 0.579 | 1.000 | 17,594 | - |
+| dev (7) | ur | 0.857 → **1.000** after rerun | 0.688 | 1.000 | 21,913 | matched 5/6 → **6/7** |
+| dev (7) | roman_ur | **1.000** (was 0.333) | 0.636 | **1.000** (was 0.333) | 40,411 | **matched 5/7** (was 1/3) |
+| held-out (8) | en | 1.000 | 0.750 | 1.000 | 28,504 | - |
+| held-out (8) | ur | 0.750 | 0.818 | 0.875 | 38,120 | matched 5/8 |
+| held-out (8) | roman_ur | 0.750 → **0.875** after rerun | 0.611 | 0.857 | 37,471 | matched 6/7 → **6/8** |
+
+  - **Reruns.** Two rows failed with the NIM flake "empty answer (the model used its whole budget reasoning)": dev `dev-026` in ur and held-out `heldout-030` in roman_ur. Each was rerun once and answered correctly.
+  - **"differs" rows.** Most still cite the gold section and differ from English only in side citations:
+    - dev-040: en adds CA s.53 and SRA s.19;
+    - dev-049: roman_ur adds LA s.4;
+    - heldout-021: ur adds CA s.2;
+    - heldout-030 (roman_ur rerun): adds SRA s.16, s.22 and s.15.
+  - **Real misses.**
+    - `heldout-031` (SRA s.42), in ur and roman_ur: the translations are correct, but the gold section doesn't reach the context. Follow-up #303, to be diagnosed on new dev rows, not on the held-out row.
+    - `heldout-030` in ur: the gold section was in context, but the model cited nothing.
+  - `llm_budget_exhausted` retries still appear on the judge and generation roles, and the retries usually answer.
+- **#296, temporal follow-ups (PR #304, plan 0082).**
+  - A `not_in_force` section now raises the blocking `repealed` flag (PRD §7). `VERIFIER_VERSION` is `m2-temporal-1`.
+  - `temporal.message` is documented as an English diagnostic.
+  - Drafting citations carry the temporal block and show the badge. Statutes with no recorded history, which today means all of them, show "Current text only" in drafting too.
+- **Environment.**
+  - The Chrome extension is on a different account from Colab, so Colab was driven through Playwright, with the user signing in.
+  - The local Postgres on 5433 was down, so the DB tests ran in CI. The #296 agent also used a throwaway pgvector container.
