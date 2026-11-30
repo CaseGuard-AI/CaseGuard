@@ -17,8 +17,9 @@
   else the one ``research.language.detect`` reads from the question. Whether the question is
   translated depends on the question's own text: an Urdu or Roman-Urdu question is translated
   to English (prompt ``translate-v1``, generation role), the sparse search and the reranker
-  read the English, and the dense search embeds the original (the embeddings are
-  multilingual). A caller who sets Urdu but types English needs no translation. A non-English
+  read the English, and the dense search embeds the original Urdu script (the embeddings are
+  multilingual). A Roman-Urdu question's dense search embeds the English too, because bge-m3
+  misses on Roman Urdu (#292). A caller who sets Urdu but types English needs no translation. A non-English
   answer uses prompt ``answer-v2``, whose English claims the trust layer checks; English
   answers stay on ``answer-v1``. The trace's ``models`` keeps the original question, its
   detected language, the translation and the prompt version: the audit record of both
@@ -289,7 +290,9 @@ def generate(
             law_as_of=q.law_as_of,
             mode=config.retrieval,
             rerank=config.rerank,
-            dense_question=q.question if english else None,
+            # Only Urdu script: bge-m3 ranks it as well as English, but misses on Roman Urdu
+            # (#292), so a Roman-Urdu question's dense search embeds the English too.
+            dense_question=q.question if english and question_language == lang.UR else None,
         )
         coverage = coverage_for(conn, found.passages, q.law_as_of)
     found = as_of_text(found, coverage)

@@ -15,8 +15,10 @@
   those with more matches higher.
 - **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
   ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
-- **Urdu and Roman Urdu** (PRD §8.3, #281): ``dense_question`` lets the dense search embed the
-  original question while the sparse search and the reranker read its English translation.
+- **Urdu** (PRD §8.3, #281): ``dense_question`` lets the dense search embed the original
+  Urdu-script question while the sparse search and the reranker read its English translation.
+  Research passes it for Urdu script only; a Roman-Urdu question is searched in English
+  throughout, because bge-m3 misses on Roman Urdu (#292).
 """
 
 from __future__ import annotations
@@ -299,9 +301,10 @@ def retrieve(
     order instead of scoring them with the cross-encoder.
 
     ``dense_question`` is what the dense search embeds instead of ``question`` (PRD §8.3 step
-    3, #281): an Urdu or Roman-Urdu question's original text, since the embeddings are
-    multilingual, while ``question`` is its English translation for the sparse search (English
-    full-text) and the cross-encoder. Without it, both searches use ``question``."""
+    3, #281): an Urdu-script question's original text, since the embeddings are multilingual,
+    while ``question`` is its English translation for the sparse search (English full-text) and
+    the cross-encoder. Without it, both searches use ``question``. Roman Urdu isn't passed here:
+    bge-m3 misses on it (#292)."""
     check_corpus(conn, embedder)
     (query_vector,) = embedder.embed([dense_question or question])
     dense = dense_search(conn, query_vector, scope, dense_k, law_as_of, kinds)
