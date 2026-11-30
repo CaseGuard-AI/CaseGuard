@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -30,6 +31,7 @@ from tests.test_answer import (  # noqa: F401  (engine is a fixture)
     engine,
     p,
 )
+from tests.test_temporal_wiring import _n, fake_act_engine
 
 pytestmark = pytest.mark.skipif(not AI_URL, reason="needs AI_TEST_DATABASE_URL (set in CI)")
 
@@ -39,8 +41,8 @@ FIELD_VALUE = "Confidential field value zq-9932"
 Reply = Callable[[str], str]
 
 
-@pytest.fixture
-def draft(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Any]]:  # noqa: F811
+@contextmanager
+def drafter(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Any]]:  # noqa: F811
     monkeypatch.setenv("AI_SERVICE_TOKEN", TOKEN)
     get_settings.cache_clear()
     gateways: list[FakeGateway] = []
@@ -72,13 +74,21 @@ def draft(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[
     app.dependency_overrides[deps.get_reranker] = OverlapReranker
     support = RecordingSupport()
     app.dependency_overrides[deps.get_support_checker] = lambda: support
-    with TestClient(app) as client:
-        _draft.client = client  # type: ignore[attr-defined]
-        _draft.gateways = gateways  # type: ignore[attr-defined]
-        _draft.support = support  # type: ignore[attr-defined]
-        yield _draft
-    app.dependency_overrides.clear()
-    get_settings.cache_clear()
+    try:
+        with TestClient(app) as client:
+            _draft.client = client  # type: ignore[attr-defined]
+            _draft.gateways = gateways  # type: ignore[attr-defined]
+            _draft.support = support  # type: ignore[attr-defined]
+            yield _draft
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+
+
+@pytest.fixture
+def draft(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., Any]]:  # noqa: F811
+    with drafter(engine, monkeypatch) as d:
+        yield d
 
 
 def cites_302(quote: str = "be punished with death as qisas") -> Reply:
@@ -232,6 +242,35 @@ def test_one_audit_trace_per_request_without_the_instruction_or_fields(
     assert len(stored) == len(body["citations"]) == 1
     everything = _rows(engine, "SELECT row_to_json(c)::text AS j FROM ai.citations c")
     assert all(INSTRUCTION not in row.j and FIELD_VALUE not in row.j for row in everything)
+
+
+def test_a_statute_citation_carries_the_temporal_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Drafting resolves the cited section as of today, as research does without a date
+    (FR-TEMP-6, #296); the citation route returns the same stored block."""
+    quote = "without a licence from the Widget Board"
+
+    def reply(msg: str) -> str:
+        n = _n(msg, "3")
+        return f'ANSWER:\n1. A widget seller needs a licence [[p:{n}]].\nQUOTES:\n[p:{n}] "{quote}"'
+
+    with fake_act_engine() as eng, drafter(eng, monkeypatch) as d:
+        r = d(reply, instruction="Who needs a licence to sell a widget?", fields={})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        conforms("DraftSectionResult", body)
+        (citation,) = body["citations"]
+        t = citation["temporal"]
+        assert (t["status"], t["curated"], t["historical"]) == ("in_force", True, False)
+        assert "asOf" not in t and t["amendmentsSince"] == []
+        stored = d.client.get(f"/ai/v1/citations/{citation['id']}", headers=AUTH).json()
+        conforms("Citation", stored)
+        assert stored["temporal"] == t
+        (trace,) = _rows(
+            eng,
+            "SELECT models FROM ai.answer_traces WHERE request_id = :r",
+            r=body["requestId"],
+        )
+        assert any(e["section"] == "3" for e in trace.models["temporal"])
 
 
 def test_a_user_credential_is_the_generation_provider(draft: Any) -> None:

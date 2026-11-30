@@ -273,6 +273,34 @@ describe("editor (FR-DRAFT-3, FR-DRAFT-4)", () => {
     ).toBeTruthy();
   });
 
+  it("a statute citation shows its temporal badge, as research does (#296)", async () => {
+    const statute = {
+      ...citation("verified"),
+      temporal: {
+        status: "in_force",
+        curated: true,
+        historical: false,
+        amendmentsSince: [],
+        message: "FWA s. 3 as of 2026-11-21: version from 2012-03-15, in force",
+      },
+    };
+    await renderEditor(({ method, path }) => {
+      if (method === "GET" && path === `/drafts/${DRAFT}`)
+        return json(
+          draft({
+            sections: [
+              { key: "cause_title", body: "" },
+              { key: "grounds", body: `1. That bail is the rule [[c:${CIT}]].` },
+            ],
+            citations: [statute],
+          }),
+        );
+      return undefined;
+    });
+    const list = await screen.findByRole("list", { name: "Citations in Grounds for bail" });
+    expect(within(list).getByText("Version history available")).toBeTruthy();
+  });
+
   it("explains an assist that AI access refused", async () => {
     await renderEditor(({ method, path }) => {
       if (method === "GET" && path === `/drafts/${DRAFT}`) return json(draft());

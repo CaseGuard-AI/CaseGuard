@@ -9,6 +9,9 @@
   ``NoProviderError`` (503) before any work (SEC-11).
 - **Same trust layer, same store** as research (FR-DRAFT-3, FR-TRUST-10). The statuses returned
   are the stored ones, read back.
+- **Temporal block (#296).** Each cited statute section is resolved as of today, as research does
+  without a ``lawAsOf`` (FR-TEMP-6): the block is stored with the citation, raises its flags, and
+  the lookups go in ``models.temporal``. Drafting has no as-of date, so the text is never swapped.
 - **Audit (FR-TRUST-12).** One trace row per request, with ``models.prompt`` naming the drafting
   prompt and ``models.kind`` = ``drafting``. The instruction and the field values are never stored
   or logged: the trace holds only retrieval ids and scores.
@@ -36,6 +39,7 @@ from caseguard_ai.research import store
 from caseguard_ai.research.parse import answer_text, parse_reply
 from caseguard_ai.retrieval.hybrid import Passage, Scope, retrieve
 from caseguard_ai.retrieval.reranker import Reranker
+from caseguard_ai.temporal.lookup import coverage_for
 from caseguard_ai.trust.status import VERIFIER_VERSION
 from caseguard_ai.trust.support import SupportChecker
 from caseguard_ai.trust.verify import passage_heading, quote_languages, tidy, verify_markers
@@ -117,6 +121,7 @@ def draft_section(
     particulars = _particulars(r)
     with engine.connect() as conn:
         found = retrieve(conn, _query(r, particulars), r.scope, embedder, reranker)
+        coverage = coverage_for(conn, found.passages, None)  # no as-of date: today
     passages = found.passages
     result = gateway.chat(
         "generation",
@@ -135,6 +140,10 @@ def draft_section(
         "support": support_checker.model_id,
         "generation": result.model,
     }
+    if coverage:
+        models["temporal"] = [
+            coverage[p.chunk_id].trace(p.chunk_id) for p in passages if p.chunk_id in coverage
+        ]
     reply = parse_reply(result.text)
     numbered = {i: p for i, p in enumerate(passages, start=1)}
     languages = quote_languages(engine, passages) if reply.answerable else {}
@@ -150,6 +159,7 @@ def draft_section(
                 languages=languages,
                 now=now,
                 stale_days=stale_days,
+                temporal={cid: c.block() for cid, c in coverage.items()},
             )
             text_out, new, invalid = (
                 tidy(verified.text),

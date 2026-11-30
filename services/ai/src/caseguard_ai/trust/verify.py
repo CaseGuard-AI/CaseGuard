@@ -82,7 +82,7 @@ def verify_citation(
     gloss of an Urdu claim); ``claim_language`` is recorded in the checks when given.
     ``temporal`` is the statute section's as-of block (``temporal.lookup``, #283): it decides
     the currency check (§7.1 step 3), adds ``amended_since`` when the section changed after the
-    date, and is stored in the verification's checks (``TEMPORAL_KEY``)."""
+    date and the blocking ``repealed`` when it was not in force on it, and is stored in the verification's checks (``TEMPORAL_KEY``)."""
     checked = existence.check(conn, passage, quote)
     # Support runs only after existence passed (FR-TRUST-9): a model never sees, and never
     # rescues, a citation the deterministic check already failed.
@@ -106,6 +106,9 @@ def verify_citation(
     if temporal is not None:
         if temporal.get("amendmentsSince"):
             flags.append("amended_since")
+        if temporal.get("status") == "not_in_force":
+            # Not in force on the date (repealed or not yet enacted): blocking (PRD §7, #296).
+            flags.append("repealed")
         if temporal.get("historical"):
             currency = "historical"
         elif temporal.get("status") == "in_force":
