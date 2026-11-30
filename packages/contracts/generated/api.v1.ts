@@ -1583,6 +1583,8 @@ export interface components {
         /**
          * @description A trust-layer flag (§7.2). Blocking flags force `needs_review`: `overruled`, `repealed`,
          *     `superseded_version`, `conflict`. The others are non-blocking and shown as chips.
+         *     `repealed` is raised when the cited section was not in force on the date
+         *     (`CitationTemporal.status` `not_in_force`).
          * @enum {string}
          */
         TrustFlag: "overruled" | "repealed" | "superseded_version" | "conflict" | "stale" | "third_party_source" | "headnote_only" | "amended_since";
@@ -1628,7 +1630,8 @@ export interface components {
          *     - `before_coverage`: the date is before the recorded history, so the text in force then
          *       is not known. The current text was quoted.
          *     - `not_in_force`: no text was in force on that date (repealed or omitted, or not yet
-         *       inserted). The current text was quoted.
+         *       inserted). The current text was quoted, and the citation carries the blocking
+         *       `repealed` flag.
          *     - `not_curated`: no history is recorded for the section ("current text only; historical
          *       versions not recorded"). The current text was quoted.
          */
@@ -1661,7 +1664,7 @@ export interface components {
             coverageFrom?: string;
             /** @description Recorded amendments that took effect after `asOf` and up to today. When it is not empty the citation carries the `amended_since` flag. */
             amendmentsSince: components["schemas"]["TemporalAmendment"][];
-            /** @description The temporal store's plain statement of what is and isn't known, in English. */
+            /** @description The temporal store's plain statement of what is and isn't known: an English diagnostic for logs and debugging, never localised. Clients build the text they display from `status`, `asOf` and `validTo` (as the web `TemporalBadge` does). */
             message: string;
         };
         Citation: {
