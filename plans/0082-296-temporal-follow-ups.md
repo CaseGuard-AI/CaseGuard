@@ -1,4 +1,4 @@
-> **Status:** Done · **Issue:** [#296](https://github.com/CaseGuard-AI/CaseGuard/issues/296) · **PR:** [#N](https://github.com/CaseGuard-AI/CaseGuard/pull/N)
+> **Status:** Done · **Issue:** [#296](https://github.com/CaseGuard-AI/CaseGuard/issues/296) · **PR:** [#304](https://github.com/CaseGuard-AI/CaseGuard/pull/304)
 
 # #296: temporal follow-ups from the #284 review
 
