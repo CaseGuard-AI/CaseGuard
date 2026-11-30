@@ -86,6 +86,7 @@ def test_urdu_and_roman_urdu(question: str, want: str) -> None:
 # ── the translate step and the query split ─────────────────────────────────────────────────
 
 ROMAN = "Chori ki saza kya hai?"
+URDU = "چوری کی سزا کیا ہے؟"
 ENGLISH = "What is the punishment for theft?"
 
 
@@ -144,8 +145,19 @@ def test_a_roman_urdu_question_is_translated_and_both_versions_are_kept(
     assert g.models["question_original"] == ROMAN and g.models["question_en"] == ENGLISH
     assert g.models["translate_prompt"] == "translate-v1"
     assert g.models["prompt"] == "answer-v2" and g.models["language"] == "roman_ur"
-    # Sparse search and the reranker read the English; the dense search embeds the original.
-    assert seen["question"] == ENGLISH and seen["dense_question"] == ROMAN
+    # Every search reads the English: bge-m3 embeds Roman Urdu poorly (#292), so the dense
+    # search gets no original to embed.
+    assert seen["question"] == ENGLISH and seen["dense_question"] is None
+
+
+def test_an_urdu_script_question_keeps_its_original_for_the_dense_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    g, _, seen = _generate(monkeypatch, URDU)
+    assert g.language == "ur" and g.translation == ENGLISH
+    # The sparse search and the reranker read the English; the dense search embeds the Urdu
+    # script, which bge-m3 ranks as well as the English (#292).
+    assert seen["question"] == ENGLISH and seen["dense_question"] == URDU
 
 
 def test_an_english_question_is_never_translated(monkeypatch: pytest.MonkeyPatch) -> None:
