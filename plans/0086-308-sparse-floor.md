@@ -1,4 +1,4 @@
-> **Status:** In progress · **Issue:** [#308](https://github.com/CaseGuard-AI/CaseGuard/issues/308) · **PR:** this PR
+> **Status:** Done · **Issue:** [#308](https://github.com/CaseGuard-AI/CaseGuard/issues/308) · **PR:** [#319](https://github.com/CaseGuard-AI/CaseGuard/pull/319)
 
 # #308: the sparse top 20 always reach the reranker (SRA s.42 proviso, dev-062)
 

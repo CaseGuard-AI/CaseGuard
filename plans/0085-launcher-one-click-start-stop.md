@@ -1,4 +1,4 @@
-> **Status:** In progress · **Issue:** [#316](https://github.com/CaseGuard-AI/CaseGuard/issues/316) · **PR:** this PR
+> **Status:** Done · **Issue:** [#316](https://github.com/CaseGuard-AI/CaseGuard/issues/316) · **PR:** [#318](https://github.com/CaseGuard-AI/CaseGuard/pull/318)
 
 # One-click start and stop on Windows (`start.bat` / `stop.bat`)
 

@@ -546,3 +546,24 @@ The two ran one after the other, because both change `answer.py` and `hybrid.py`
 - **Environment.**
   - Colab through Playwright: Monaco auto-indents multi-line inserts, so code goes in as one `exec(base64...)` line. A fresh VM ran setup steps 1–6 in about 8 minutes.
   - The local machine had under 1 GB of RAM free, so no model runs locally.
+
+### One-click launcher (#316), the SRA s.42 English miss (#308) (2026-12-01 to 12-02)
+- **Launcher** (#316, PR #318, plan 0085). `start.bat` and `stop.bat` call `scripts/launch.mjs`.
+  - **Colab mode:** with `COLAB_AI_URL` set, only the api and web start, and the api is pointed at Colab through its environment.
+  - **Stopping:** Windows 11 opens `start` windows as Windows Terminal tabs, which can't be found by title. Each tab records its PID instead, and stop kills that process tree.
+  - **Verified** in local mode, and against the real Colab notebook: `/api/v1/ready` reported `ai: up`, and a research question came back cited through the tunnel.
+  - **CI lessons:** branch names must start with `feature/`, not `feat/`. TruffleHog flags credential-shaped test URLs such as `u:p@localhost` and scans every commit in a PR, so the branch was squashed and the PR reopened as #318.
+- **#308** (PR #319, plan 0086). `dev-062`'s gold (SRA s.42 proviso) was 16th in the sparse list and absent from the dense one, so RRF left it out of the fused top 20. A new `pnpm eval:sweep` measured the options on Colab:
+
+| Variant | en gold in final 8 | lost | gained | ur / roman_ur | candidates |
+|---|---|---|---|---|---|
+| k20 (before) | 55/58 | – | – | 11/11, 11/11 | 20 |
+| k40 | 56/58 | dev-014 | dev-009, dev-062 | 11/11, 11/11 | 40 |
+| **k20 + sparse floor 20** | **56/58** | **–** | **dev-062** | 11/11, 11/11 | 28.9 |
+
+  - Floor 16 also worked, but 16 is exactly `dev-062`'s sparse rank. 20 matches `FUSED_K`.
+  - `dev-014` sits at 8 after reranking. It's the row to watch.
+- **Environment.**
+  - Models don't fit in the laptop's RAM ("paging file is too small"), so the sweeps ran in Colab, pasted in by hand. The first account ran out of Colab credits, and the second needed setup steps 1–6 only.
+  - The local `services/ai` venv lacked the `ocr` extra (Pillow). `uv sync --all-extras --dev` fixed it, and the TIFF test passes again.
+- Still open for us: the `heldout-031` recheck (#303) in the next measured run. #295 waits on the team's labelling (#311).
