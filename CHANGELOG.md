@@ -5,6 +5,13 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- One-click start and stop on Windows (#316, PR #318). `start.bat` (or `pnpm start`):
+  - starts the Docker database and waits until it is healthy;
+  - runs both migrations;
+  - opens a tab each for api, web and, unless `COLAB_AI_URL` is set, the AI service, then opens http://localhost:3000.
+
+  `stop.bat` (or `pnpm stop`) kills each recorded process tree (`.launch/*.pid`), frees ports 3000/4000/8000 and stops the database container. The data stays. With `COLAB_AI_URL` (the Colab notebook's trycloudflare link) in `.env`, the launcher checks `<url>/health` and points only the api at Colab through its environment. `AI_SERVICE_URL` in `.env` is never edited.
+- `pnpm eval:sweep` (#308, PR #319) is a retrieval-only check over the answerable dev rows. It reports the gold section's rank in the dense, sparse and candidate lists and after reranking, for each `--fused-k` / `--sparse-floor` variant. It also lists the rows each variant loses or gains and the mean candidate count. It never reads held-out
 - `GUIDE.md`, the practical guide to running the stack and what each part does: the architecture, a map of the apps and services, setup and database options, data, every root `pnpm` script, checks before a PR, eval and troubleshooting. The README's status and quick start are rewritten to match what is built (PR #306)
 - `pnpm eval:run -- --ids dev-008,dev-017` runs only those test-set rows. It is applied before `--language` and `--limit`, refuses an unknown id, and is recorded under `testset.ids` (PR #288). It lets the FR-LANG-1 check run English and Urdu on the same rows
 - The Urdu review sheet for #105: `docs/engineering/urdu-review/ur-review.csv` (679 rows, legal and trust wording first) and `scripts/urdu-review.mjs export|apply`. `apply` refuses rows whose placeholders differ from the English (PR #286)
@@ -74,6 +81,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - `bootstrap.sql` grants `caseguard_ai` USAGE (not CREATE) on schema `public`, so it can use the `vector` type. Existing Docker volumes need `pnpm db:rebootstrap` once (#15)
 
 ### Fixed
+- An English question on the SRA s.42 proviso (`dev-062`) reaches the gold section (#308, PR #319). RRF scores a sparse-only hit at most 1/(60 + rank), so the proviso, 16th in the sparse list and missing from the dense top 50, never reached the reranker. The sparse top 20 (`SPARSE_FLOOR`) now always join the candidates.
+  - On the dev rows (Colab T4), gold in the final 8 rose from 55/58 to 56/58 in English, with none lost. ur and roman_ur stayed at 11/11.
+  - The cross-encoder now scores about 29 candidates instead of 20.
+  - A `FUSED_K` of 40 found it too, but pushed `dev-014` out of the final 8.
 - Urdu and Roman-Urdu questions on SRA s.42 reach the gold section (#303, PR #307). On the new dev rows, B2 gold-in-context is 11/11 in ur and roman_ur (correct: ur 10/11 with one NIM flake, roman_ur 11/11). The held-out recheck waits for the next measured run; an English miss on `dev-062` is #308
 - Roman-Urdu questions reach the gold section (#292, PR #302, FR-LANG-1). The dense search now embeds the original only for Urdu script; a Roman-Urdu question is searched in English throughout, because bge-m3 never ranked the gold section in its top 50 for the Roman-Urdu text. Measured on the 7 dev rows: roman_ur correct 7/7 (was 1/3), compare-lang 5/7 (was 1/3)
 - The Colab notebook restores a 0003 corpus dump into a 0004 database. 0004 adds only the temporal tables, which are never dumped (PR #291)
