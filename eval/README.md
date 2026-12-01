@@ -41,6 +41,18 @@ To compare a few rows without running the whole English set, pick them by id: `-
 
 `compare-lang <english run> <urdu run>` is the FR-LANG-1 check. For each question of the Urdu run it prints `match` when the cited `{act, section}` set is the same as in the English run, `differs` when it isn't, `error` when either run errored on that row, and `not in the English run` when the row is missing. The last line is `matched M/N`. Notes flag runs that differ in baseline, commit or corpus, or a first run that isn't English. Both runs should use the same baseline, commit and corpus.
 
+## Retrieval sweep (#308)
+
+`pnpm eval:sweep` runs retrieval only, generating no answer, on every answerable dev row. For each row it prints where the gold section ranks in the dense and sparse lists, among the reranker's candidates, and after reranking. A rank of 8 or better is in the final list. It never reads the held-out split.
+
+```bash
+pnpm eval:sweep -- --fused-k 20,40 --sparse-floor 0,20   # compare variants; the summary lists rows lost or gained
+pnpm eval:sweep -- --ids dev-062
+pnpm eval:sweep -- --language ur --providers nvidia-nim  # translated first, as research does
+```
+
+Each variant's summary line also gives the mean candidate count, which is the reranker's cost. The models need a GPU or about 5 GB of free RAM; on a small laptop, run it in the Colab notebook after steps 1–6.
+
 ## Metrics
 
 A citation is correct when its source is a gold act (the title starts with the act's name in `ACTS`) and its chunk `section_id` is the gold section. Dashes and case are ignored, so `22-A` matches `22A`. B0's prose lists count once per number: "sections 302/34 PPC", "section 34 and 302 of the PPC" and "s. 302 read with s. 34" each give two citations.

@@ -182,6 +182,26 @@ def test_the_sparse_search_finds_words_the_dense_one_might_miss(engine: Engine) 
     assert str(s303.chunk_id) == sparse_ids[0]
 
 
+@db
+def test_the_sparse_floor_adds_the_sparse_top_hits_fusion_left_out(engine: Engine) -> None:
+    # #308: a sparse-only hit can rank below fused_k after RRF; the floor reranks it anyway.
+    with engine.connect() as conn:
+        bare = _ask(conn, "extreme provocation", scope(), fused_k=1, sparse_floor=0)
+        floored = _ask(conn, "extreme provocation", scope(), fused_k=1, sparse_floor=3)
+    assert len(bare.fused) == 1
+    fused_ids = [e["chunkId"] for e in floored.fused]
+    sparse_top = [e["chunkId"] for e in floored.sparse[:3]]
+    assert fused_ids[0] == bare.fused[0]["chunkId"]  # the fused top comes first, unchanged
+    assert set(sparse_top) <= set(fused_ids)
+    assert len(fused_ids) == len(set(fused_ids))  # a passage in both is not added twice
+    reranked = {e["chunkId"] for e in floored.reranked}
+    assert reranked <= set(fused_ids)
+
+
+def test_the_sparse_floor_is_on_by_default() -> None:
+    assert hybrid.SPARSE_FLOOR == hybrid.FUSED_K == 20
+
+
 # ── FR-CASE-6: the marker-document test ────────────────────────────────────────────────────
 
 

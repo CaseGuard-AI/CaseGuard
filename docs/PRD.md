@@ -368,7 +368,7 @@ These resolve TBD-25 and TBD-19 provisionally. They are tuned on the development
 | Sparse | PostgreSQL native full-text search (`ts_rank_cd`). BM25 is a P2 comparison. |
 | Chunking | Statutes by **section**, with long sections split by sub-section. Judgments by paragraph windows of about 400–600 tokens. Chunks never cross a section boundary. |
 | Fusion | RRF, `k = 60` |
-| Cut-offs | 50 candidates per retriever → 20 after fusion → 5–8 to generation |
+| Cut-offs | 50 candidates per retriever → 20 after fusion, plus the sparse top 20 that fusion left out (#308) → rerank → 5–8 to generation |
 
 Every chunk carries provenance (source, URL, section ID, document ID, `headnote_only`, `third_party`).
 
