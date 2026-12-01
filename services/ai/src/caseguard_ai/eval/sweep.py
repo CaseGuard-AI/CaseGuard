@@ -3,10 +3,12 @@
     pnpm eval:sweep                                   # English, FUSED_K as configured
     pnpm eval:sweep -- --fused-k 20,30,40             # compare candidate-list sizes
     pnpm eval:sweep -- --ids dev-062 --fused-k 20,40
+    pnpm eval:sweep -- --fused-k 20 --sparse-floor 0,20   # sparse top N always reranked
     pnpm eval:sweep -- --language ur --providers nvidia-nim   # translated first, as research does
 
 For each answerable dev row with a gold section, it runs ``hybrid.retrieve`` the way research
-does and reports the gold section's rank in the dense, sparse, fused and final lists. Nothing
+does and reports the gold section's rank in the dense, sparse and candidate lists, its rank
+after the cross-encoder reorders every candidate, and whether that is within FINAL_K. Nothing
 is generated, except the English translation of an Urdu or Roman-Urdu phrasing. The held-out
 split is never read: tune on dev only (PRD §11).
 """
@@ -14,6 +16,7 @@ split is never read: tune on dev only (PRD §11).
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import sys
 import time
@@ -41,7 +44,8 @@ from caseguard_ai.eval.run import (
 from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.hybrid import Scope
 
-LISTS = ("dense", "sparse", "fused", "final")
+LISTS = ("dense", "sparse", "fused", "rerank", "final")
+ALL = 10**6  # rerank every candidate, so its full order is known
 
 _KEYS = text(
     """
@@ -69,19 +73,25 @@ class Result:
     id: str
     language: str
     fused_k: int
+    sparse_floor: int = 0
     ranks: dict[str, int | None] = field(default_factory=dict)
+    candidates: int = 0
     question_en: str | None = None
 
+    @property
+    def variant(self) -> str:
+        return f"k{self.fused_k}" + (f"+s{self.sparse_floor}" if self.sparse_floor else "")
 
-def summarise(results: Sequence[Result]) -> dict[int, dict[str, Any]]:
-    """Per fused_k: how many rows have gold in each list, and which rows lose or gain it in
-    the final list against the smallest fused_k."""
-    by_k: dict[int, dict[tuple[str, str], Result]] = {}
+
+def summarise(results: Sequence[Result]) -> dict[str, dict[str, Any]]:
+    """Per variant: how many rows have gold in each list, the mean candidate count (the
+    reranker's cost), and which rows lose or gain gold in the final list against the first."""
+    by_k: dict[str, dict[tuple[str, str], Result]] = {}
     for r in results:
-        by_k.setdefault(r.fused_k, {})[(r.id, r.language)] = r
-    base_k = min(by_k)
-    out: dict[int, dict[str, Any]] = {}
-    for k, rows in sorted(by_k.items()):
+        by_k.setdefault(r.variant, {})[(r.id, r.language)] = r
+    base_k = next(iter(by_k))
+    out: dict[str, dict[str, Any]] = {}
+    for k, rows in by_k.items():
         found = {name: sum(r.ranks.get(name) is not None for r in rows.values()) for name in LISTS}
         lost, gained = [], []
         for key, r in rows.items():
@@ -93,7 +103,14 @@ def summarise(results: Sequence[Result]) -> dict[int, dict[str, Any]]:
                 lost.append("/".join(key))
             if now and not was:
                 gained.append("/".join(key))
-        out[k] = {"rows": len(rows), "found": found, "lost": sorted(lost), "gained": sorted(gained)}
+        mean = sum(r.candidates for r in rows.values()) / len(rows)
+        out[k] = {
+            "rows": len(rows),
+            "found": found,
+            "candidates": round(mean, 1),
+            "lost": sorted(lost),
+            "gained": sorted(gained),
+        }
     return out
 
 
@@ -102,29 +119,34 @@ def _cell(rank: int | None) -> str:
 
 
 def format_results(results: Sequence[Result]) -> str:
-    ks = sorted({r.fused_k for r in results})
-    lines = ["id        lang      dense sparse " + " ".join(f"fused@{k} final@{k}" for k in ks)]
-    rows: dict[tuple[str, str], dict[int, Result]] = {}
+    variants = list(dict.fromkeys(r.variant for r in results))
+    heads = [f"{v}:cand/rr" for v in variants]
+    lines = ["id        lang      dense sparse " + " ".join(heads)]
+    rows: dict[tuple[str, str], dict[str, Result]] = {}
     for r in results:
-        rows.setdefault((r.id, r.language), {})[r.fused_k] = r
-    for (row_id, language), per_k in rows.items():
-        first = per_k[ks[0]]
+        rows.setdefault((r.id, r.language), {})[r.variant] = r
+    for (row_id, language), per in rows.items():
+        first = per[variants[0]]
         cells = " ".join(
-            f"{_cell(per_k[k].ranks.get('fused')):>{len(f'fused@{k}')}} "
-            f"{_cell(per_k[k].ranks.get('final')):>{len(f'final@{k}')}}"
-            for k in ks
-            if k in per_k
+            f"{_cell(per[v].ranks.get('fused')) + '/' + _cell(per[v].ranks.get('rerank')):>{len(h)}}"
+            for v, h in zip(variants, heads, strict=True)
+            if v in per
         )
         lines.append(
             f"{row_id:<9} {language:<9} {_cell(first.ranks.get('dense')):>5} "
             f"{_cell(first.ranks.get('sparse')):>6} {cells}"
         )
+    lines.append(
+        f"(cand: gold's rank among the candidates; rr: after reranking; final: rr <= {hybrid.FINAL_K})"
+    )
     lines.append("")
     for k, s in summarise(results).items():
         found = "  ".join(f"{name} {s['found'][name]}/{s['rows']}" for name in LISTS)
-        lines.append(f"fused_k={k}: {found}")
+        lines.append(f"{k}: {found}  (mean candidates {s['candidates']})")
         if s["lost"] or s["gained"]:
-            lines.append(f"  vs fused_k={ks[0]}: lost {s['lost'] or '-'}  gained {s['gained'] or '-'}")
+            lines.append(
+                f"  vs {variants[0]}: lost {s['lost'] or '-'}  gained {s['gained'] or '-'}"
+            )
     return "\n".join(lines)
 
 
@@ -135,10 +157,11 @@ def sweep(
     embedder: Any,
     reranker: Any,
     fused_ks: Sequence[int],
+    sparse_floors: Sequence[int] = (0,),
     language: str | None = None,
     translate_question: Any = None,
 ) -> list[Result]:
-    """Retrieve every row at every fused_k. ``translate_question(row)`` gives the English
+    """Retrieve every row at every (fused_k, sparse_floor). ``translate_question(row)`` gives the English
     question for an Urdu or Roman-Urdu phrasing (research searches the translation)."""
     scope = Scope(user_id=EVAL_USER, account_id=EVAL_ACCOUNT)
     results: list[Result] = []
@@ -148,16 +171,24 @@ def sweep(
         if language:
             question = translate_question(row)
         as_of = date.fromisoformat(row["as_of"]) if row.get("as_of") else None
-        for k in fused_ks:
+        for k, floor in itertools.product(fused_ks, sparse_floors):
             with engine.connect() as conn:
                 found = hybrid.retrieve(
-                    conn, question, scope, embedder, reranker, fused_k=k, law_as_of=as_of
+                    conn,
+                    question,
+                    scope,
+                    embedder,
+                    reranker,
+                    fused_k=k,
+                    final_k=ALL,
+                    sparse_floor=floor,
+                    law_as_of=as_of,
                 )
                 lists = {
                     "dense": [x["chunkId"] for x in found.dense],
                     "sparse": [x["chunkId"] for x in found.sparse],
                     "fused": [x["chunkId"] for x in found.fused],
-                    "final": [str(p.chunk_id) for p in found.passages],
+                    "rerank": [x["chunkId"] for x in found.reranked],
                 }
                 ids = list(dict.fromkeys(i for chunk_ids in lists.values() for i in chunk_ids))
                 keys = {
@@ -165,20 +196,35 @@ def sweep(
                     for r in conn.execute(_KEYS, {"ids": ids})
                 }
                 conn.rollback()
+            ranks = {name: gold_rank(chunk_ids, keys, gold) for name, chunk_ids in lists.items()}
+            rr = ranks["rerank"]
+            ranks["final"] = rr if rr is not None and rr <= hybrid.FINAL_K else None
             result = Result(
                 id=row["id"],
                 language=language or "en",
                 fused_k=k,
-                ranks={name: gold_rank(chunk_ids, keys, gold) for name, chunk_ids in lists.items()},
+                sparse_floor=floor,
+                ranks=ranks,
+                candidates=len(lists["fused"]),
                 question_en=question if language else None,
             )
             results.append(result)
             print(
-                f"{result.id} {result.language} fused_k={k}: "
+                f"{result.id} {result.language} {result.variant}: "
                 + " ".join(f"{n}={_cell(result.ranks[n])}" for n in LISTS),
                 file=sys.stderr,
             )
     return results
+
+
+def _floors(value: str) -> list[int]:
+    try:
+        floors = sorted({int(v) for v in value.split(",") if v.strip()})
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a list of whole numbers: {value}") from None
+    if not floors or floors[0] < 0:
+        raise argparse.ArgumentTypeError("each sparse floor must be 0 or more")
+    return floors
 
 
 def _fused_ks(value: str) -> list[int]:
@@ -195,6 +241,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     argv = [a for a in argv if a != "--"]
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--fused-k", type=_fused_ks, default=[hybrid.FUSED_K])
+    parser.add_argument("--sparse-floor", type=_floors, default=[hybrid.SPARSE_FLOOR])
     parser.add_argument("--ids", type=_ids, default=None, help="only these dev ids")
     parser.add_argument("--language", choices=list(PHRASINGS), default=None)
     parser.add_argument(
@@ -238,6 +285,7 @@ def main(argv: list[str] | None = None) -> int:
         embedder=deps.get_embedder(),
         reranker=deps.get_reranker(),
         fused_ks=args.fused_k,
+        sparse_floors=args.sparse_floor,
         language=args.language,
         translate_question=translate_question,
     )
@@ -247,9 +295,10 @@ def main(argv: list[str] | None = None) -> int:
         payload = {
             "run": str(uuid.uuid4()),
             "fused_k": args.fused_k,
+            "sparse_floor": args.sparse_floor,
             "language": args.language or "en",
-            "summary": {str(k): v for k, v in summarise(results).items()},
-            "results": [r.__dict__ for r in results],
+            "summary": summarise(results),
+            "results": [r.__dict__ | {"variant": r.variant} for r in results],
         }
         Path(args.out).write_text(json.dumps(payload, indent=1, ensure_ascii=False), "utf-8")
     return 0

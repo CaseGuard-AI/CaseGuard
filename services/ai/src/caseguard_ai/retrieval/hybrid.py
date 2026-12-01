@@ -43,6 +43,9 @@ DENSE_K = 50
 SPARSE_K = 50
 FUSED_K = 20
 FINAL_K = 8
+# The sparse top N always join the reranker's candidates, even when RRF leaves them out of the
+# top FUSED_K (#308). 0 = off.
+SPARSE_FLOOR = 0
 
 # ts_rank_cd normalisation: divide by 1 + log(document length) (#303).
 SPARSE_RANK_NORMALISATION: Final = 1
@@ -291,6 +294,7 @@ def retrieve(
     sparse_k: int = SPARSE_K,
     fused_k: int = FUSED_K,
     final_k: int = FINAL_K,
+    sparse_floor: int = SPARSE_FLOOR,
     law_as_of: date | None = None,
     kinds: Sequence[str] | None = None,
     mode: RetrievalMode = HYBRID,
@@ -313,7 +317,15 @@ def retrieve(
         ranked = dense[:fused_k] if rerank else dense
     else:
         sparse = sparse_search(conn, question, scope, sparse_k, law_as_of, kinds)
-        fused = fuse([[key for key, _ in dense], [key for key, _ in sparse]], k=RRF_K)[:fused_k]
+        fused_all = fuse([[key for key, _ in dense], [key for key, _ in sparse]], k=RRF_K)
+        fused = fused_all[:fused_k]
+        if sparse_floor:
+            # A strong sparse-only hit scores at most 1/(60 + rank) in RRF, below anything both
+            # lists rank, so it can miss the top fused_k (#308). The sparse top `sparse_floor`
+            # join the candidates anyway, after the fused ones, with their own RRF score.
+            have = {key for key, _ in fused}
+            scores = dict(fused_all)
+            fused += [(key, scores[key]) for key, _ in sparse[:sparse_floor] if key not in have]
         ranked = fused
     candidates = _passages(conn, [key for key, _ in ranked], scope)
     # A ranked key with no passage could only be a case chunk outside the scope; it is dropped.
