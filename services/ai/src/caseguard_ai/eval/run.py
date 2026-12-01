@@ -553,7 +553,12 @@ def configuration(
             "history_turns": 0,
         }
         if config.retrieval == "hybrid":
-            pipeline |= {"sparse_k": hybrid.SPARSE_K, "rrf_k": RRF_K, "fused_k": hybrid.FUSED_K}
+            pipeline |= {
+                "sparse_k": hybrid.SPARSE_K,
+                "rrf_k": RRF_K,
+                "fused_k": hybrid.FUSED_K,
+                "sparse_floor": hybrid.SPARSE_FLOOR,
+            }
         if config.rerank:
             pipeline["fused_k"] = hybrid.FUSED_K
             models["reranker"] = {

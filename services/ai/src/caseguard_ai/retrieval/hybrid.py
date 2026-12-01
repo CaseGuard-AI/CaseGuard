@@ -1,8 +1,9 @@
 """Hybrid retrieval (#19, PRD §8.2, FR-RES-2, FR-RES-4, FR-CASE-6).
 
     dense top 50  (pgvector cosine)  ─┐
-                                      ├─ RRF (k = 60) → top 20 → cross-encoder → top 8
-    sparse top 50 (Postgres FTS)     ─┘
+                                      ├─ RRF (k = 60) → top 20 ─┐
+    sparse top 50 (Postgres FTS)     ─┘                         ├─ cross-encoder → top 8
+                  └─ sparse top 20 not already there (#308) ─────┘
 
 - **Scope is applied inside SQL**, in both searches (FR-CASE-6): the public corpus, plus the
   caller's own case chunks (``ai.case_chunks``) only where ``user_id`` is the caller's *and*
@@ -16,6 +17,13 @@
   it, long judgments that repeat common words ("court", "plaintiff") crowded short statute
   sections out of the top 50: on the dev set the gold section reached the sparse list for 43 of
   58 answerable questions unnormalised and 53 of 58 with it, and SRA s.42 never did unnormalised.
+- **The sparse floor** (#308): a passage only the sparse search found scores at most
+  1/(60 + rank) in RRF, below anything both lists rank, so a strong keyword hit could miss the
+  top 20 and never reach the cross-encoder. The SRA s.42 proviso was 16th in the sparse list
+  and outside the fused top 20. The sparse top ``SPARSE_FLOOR`` now always join the candidates.
+  On the 58 answerable dev rows in English the gold section reached the final 8 for 56 instead
+  of 55, none lost it, and the cross-encoder scored about 29 candidates instead of 20. A
+  ``FUSED_K`` of 40 also found it but pushed dev-014's gold out of the final 8.
 - **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
   ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
 - **Urdu** (PRD §8.3, #281): research passes the English translation of an Urdu or
@@ -44,8 +52,8 @@ SPARSE_K = 50
 FUSED_K = 20
 FINAL_K = 8
 # The sparse top N always join the reranker's candidates, even when RRF leaves them out of the
-# top FUSED_K (#308). 0 = off.
-SPARSE_FLOOR = 0
+# top FUSED_K (#308). Equal to FUSED_K: both lists get the same reach. 0 = off.
+SPARSE_FLOOR = 20
 
 # ts_rank_cd normalisation: divide by 1 + log(document length) (#303).
 SPARSE_RANK_NORMALISATION: Final = 1
