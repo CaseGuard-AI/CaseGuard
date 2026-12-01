@@ -95,6 +95,8 @@ pnpm db:migrate:ai    # corpus and ai schemas (Alembic)
 
 ### Run the services
 
+**Windows, one click:** after the first run above (setup, `.env`, and once `pnpm data:pull` for the corpus), double-click `start.bat` and later `stop.bat`. `start.bat` starts the Docker database, runs both migrations, opens a titled window each for ai, api and web, and opens http://localhost:3000. `stop.bat` closes those windows, frees ports 3000/4000/8000 and stops the database container (its data stays). With `COLAB_AI_URL` set in `.env`, the AI service runs on Colab instead ([below](#ai-service-on-colab-low-ram)). The same commands are `pnpm start` and `pnpm stop`.
+
 ```bash
 pnpm dev              # web :3000, api :4000, ai :8000, with prefixed logs
 pnpm dev:web          # or one at a time
@@ -117,7 +119,7 @@ web is on http://localhost:3000 and the api on http://localhost:4000/api/v1. `ai
 
 ### AI service on Colab (low RAM)
 
-The AI service loads three models that need about 5 GB of RAM. On an 8 GB laptop, run it on Colab with [`notebooks/colab-ai-service.ipynb`](notebooks/colab-ai-service.ipynb), set `AI_SERVICE_URL` and `AI_SERVICE_TOKEN` in `.env` to what the notebook prints, and run `pnpm dev:web` and `pnpm dev:api` only. Steps: [local-setup, "Low on RAM?"](docs/engineering/local-setup.md#low-on-ram-run-the-ai-service-on-colab).
+The AI service loads three models that need about 5 GB of RAM. On an 8 GB laptop, run it on Colab with [`notebooks/colab-ai-service.ipynb`](notebooks/colab-ai-service.ipynb), put the link it prints in `COLAB_AI_URL` in `.env`, set `AI_SERVICE_TOKEN` to the notebook's secret, and run `start.bat`: it starts only the database, api and web, and points the api at Colab. Without the launcher, set `AI_SERVICE_URL` to the link and run `pnpm dev:web` and `pnpm dev:api` only. Steps: [local-setup, "Low on RAM?"](docs/engineering/local-setup.md#low-on-ram-run-the-ai-service-on-colab).
 
 ## 4. Data
 

@@ -137,8 +137,9 @@ The AI service loads three models: the bge-m3 embedder, the reranker and the NLI
 1. Open the notebook in Colab: https://colab.research.google.com/github/CaseGuard-AI/CaseGuard/blob/staging/notebooks/colab-ai-service.ipynb
 2. **Runtime → Change runtime type → T4 GPU.** Add the three secrets the notebook's first cell lists: `HF_TOKEN`, `CASEGUARD_ENV` (your `LLM_*` lines from `.env`) and `AI_SERVICE_TOKEN` (32+ random characters).
 3. **Runtime → Run all.** It takes about 15–20 minutes, and it runs the smoke tests for research, precedents and drafting. Step 10 prints a `https://….trycloudflare.com` URL.
-4. On your laptop, set `AI_SERVICE_URL=<that URL>` in `.env`, and set `AI_SERVICE_TOKEN` to the same value as the Colab secret. Then run `pnpm dev:web` and `pnpm dev:api` only, not `dev:ai`.
-5. When you're done, set `AI_SERVICE_URL` back to `http://localhost:8000`.
+4. On your laptop, paste that URL into `COLAB_AI_URL=` in `.env`, and set `AI_SERVICE_TOKEN` to the same value as the Colab secret.
+5. Double-click `start.bat` (or run `pnpm start`). It checks `<URL>/health`, then starts the database, api and web only, with the api pointed at Colab. `AI_SERVICE_URL` in `.env` isn't changed. `stop.bat` stops everything. To run the AI service locally again, empty `COLAB_AI_URL`.
+   Without the launcher: set `AI_SERVICE_URL=<that URL>` instead, run `pnpm dev:web` and `pnpm dev:api` only, and set it back to `http://localhost:8000` when you're done.
 
 Any Google account works. A Colab Pro plan only gives longer sessions and more RAM. A free session lasts up to about 12 hours, and the URL changes each time you run the notebook. Your cases, drafts and users stay in your local database; only the questions and draft text the api sends go to Colab.
 
