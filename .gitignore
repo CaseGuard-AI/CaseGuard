@@ -65,3 +65,6 @@ desktop.ini
 
 # ── Office lock files ─────────────────
 ~$*
+
+# scripts/launch.mjs PID files
+.launch/
