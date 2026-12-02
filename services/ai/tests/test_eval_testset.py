@@ -21,7 +21,9 @@ def test_the_committed_splits_follow_prd_section_11() -> None:
     sets = ts.load()
     assert len(sets["dev"]) >= 60 and len(sets["heldout"]) == 40
     every = [r for rows in sets.values() for r in rows]
-    assert sum(not r["answerable"] for r in every) == 10
+    # Held-out is frozen with 4 unanswerable; dev may grow, and check() keeps it near 10%.
+    assert sum(not r["answerable"] for r in sets["heldout"]) == 4
+    assert sum(not r["answerable"] for r in sets["dev"]) >= 6
     assert sum("urdu" in r for r in every) >= 15
 
 
