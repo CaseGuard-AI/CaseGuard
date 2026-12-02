@@ -567,3 +567,21 @@ The two ran one after the other, because both change `answer.py` and `hybrid.py`
   - Models don't fit in the laptop's RAM ("paging file is too small"), so the sweeps ran in Colab, pasted in by hand. The first account ran out of Colab credits, and the second needed setup steps 1–6 only.
   - The local `services/ai` venv lacked the `ocr` extra (Pillow). `uv sync --all-extras --dev` fixed it, and the TIFF test passes again.
 - Still open for us: the `heldout-031` recheck (#303) in the next measured run. #295 waits on the team's labelling (#311).
+
+### Held-out misses reproduced on dev: #303 roman_ur, #321 (2026-12-02 to 12-03)
+- **The measured held-out run** (staging `1225b04`, results on #303) left two misses: `heldout-031` (SRA s.42) in roman_ur, and `heldout-005` (PPC s.378) in en, which became **#321**. Neither held-out phrasing was read.
+- **Dev rows 065–070** (PR #322, plan 0087). `eval:testset check` caught my first s.378 row as a word-for-word duplicate of a held-out question, so it was reworded. The check does its job.
+- **Findings** (Colab sweeps):
+  - **#303 reproduces on `dev-067` roman_ur.** The translation is faithful, but the question has no "title" or "plaintiff". Dense ranks the gold 28th, and sparse misses it.
+  - **#321 does not reproduce.** The s.378 definition rows rerank the gold 5th, 1st and 1st.
+  - **`dev-065` en is a new miss.** Its sparse rank is 26, beyond the floor of 20.
+
+| Variant | en final (64) | lost | gained | roman_ur (14) | candidates |
+|---|---|---|---|---|---|
+| **k20+s20 (kept)** | 61 | – | – | 13 | 28.9 |
+| k20+s20+d30 | 61 | dev-014 | dev-009 | 14 | 45.1 |
+| k20+s30 | 62 | – | dev-065 | 13 | 37.1 |
+
+  - **Decision: keep the defaults.** Every dense floor costs `dev-014` (8th → 9th), the same as `FUSED_K` 40 did. Sparse floor 30 would be fitted to one row (rank 26) and costs 28% more reranking.
+- **CI.** A GitHub Actions outage on 2026-12-02 left #322 with no checks until it ended. TruffleHog then failed on a ghcr.io image pull (not a finding), and a re-run passed. The PR title type must be `test`/`feat`/…; `eval` is only a scope.
+- **Next.** #321: scenario-style dev rows that never say "theft". #303: query expansion, or deeper reranking that keeps `dev-014`. Then one measured held-out run for both.

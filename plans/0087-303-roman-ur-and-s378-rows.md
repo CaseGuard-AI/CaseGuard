@@ -1,4 +1,4 @@
-> **Status:** In progress · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303), [#321](https://github.com/CaseGuard-AI/CaseGuard/issues/321) · **PR:** –
+> **Status:** Done · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303), [#321](https://github.com/CaseGuard-AI/CaseGuard/issues/321) · **PR:** [#322](https://github.com/CaseGuard-AI/CaseGuard/pull/322)
 
 # #303 / #321: dev repro rows and a measured dense floor (no default change)
 

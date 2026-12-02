@@ -5,6 +5,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Added
+- `pnpm eval:sweep -- --dense-floor N` and `hybrid.retrieve(dense_floor=)` (#303, PR #322). The dense top N join the reranker's candidates, mirroring the sparse floor. It's off by default (`DENSE_FLOOR = 0`): on dev, every dense floor pushed `dev-014` out of the final 8. Dev rows 065–070 (SRA s.42 in en/ur/roman_ur, PPC s.378 definition) reproduce the held-out misses; dev now has 70 rows
 - One-click start and stop on Windows (#316, PR #318). `start.bat` (or `pnpm start`):
   - starts the Docker database and waits until it is healthy;
   - runs both migrations;
