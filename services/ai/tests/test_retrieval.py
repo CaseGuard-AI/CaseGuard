@@ -202,6 +202,25 @@ def test_the_sparse_floor_is_on_by_default() -> None:
     assert hybrid.SPARSE_FLOOR == hybrid.FUSED_K == 20
 
 
+@db
+def test_the_dense_floor_adds_the_dense_top_hits_fusion_left_out(engine: Engine) -> None:
+    # #303: a paraphrase can rank well in the dense list only; the floor reranks it anyway.
+    with engine.connect() as conn:
+        bare = _ask(conn, "extreme provocation", scope(), fused_k=1, sparse_floor=0)
+        floored = _ask(
+            conn, "extreme provocation", scope(), fused_k=1, sparse_floor=0, dense_floor=3
+        )
+    fused_ids = [e["chunkId"] for e in floored.fused]
+    dense_top = [e["chunkId"] for e in floored.dense[:3]]
+    assert fused_ids[0] == bare.fused[0]["chunkId"]
+    assert set(dense_top) <= set(fused_ids)
+    assert len(fused_ids) == len(set(fused_ids))
+
+
+def test_the_dense_floor_is_off_by_default() -> None:
+    assert hybrid.DENSE_FLOOR == 0
+
+
 # ── FR-CASE-6: the marker-document test ────────────────────────────────────────────────────
 
 

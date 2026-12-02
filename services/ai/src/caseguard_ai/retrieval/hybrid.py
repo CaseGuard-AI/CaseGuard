@@ -54,6 +54,11 @@ FINAL_K = 8
 # The sparse top N always join the reranker's candidates, even when RRF leaves them out of the
 # top FUSED_K (#308). Equal to FUSED_K: both lists get the same reach. 0 = off.
 SPARSE_FLOOR = 20
+# The same for the dense list (#303): the dense top N join the candidates after the fused and
+# sparse-floor ones. 0 = off. Measured on dev 2026-12-02 (plan 0087): 30 recovers dev-067 in
+# Roman Urdu and dev-009 in English, but any dense floor pushes dev-014's gold out of the
+# final 8, so it stays off. `eval:sweep --dense-floor` re-measures it.
+DENSE_FLOOR = 0
 
 # ts_rank_cd normalisation: divide by 1 + log(document length) (#303).
 SPARSE_RANK_NORMALISATION: Final = 1
@@ -288,6 +293,19 @@ def _listed(ranked: Sequence[tuple[Key, float]]) -> list[dict[str, Any]]:
     ]
 
 
+def _with_floor(
+    fused: list[tuple[Key, float]],
+    fused_all: list[tuple[Key, float]],
+    ranked: list[tuple[Key, float]],
+    floor: int,
+) -> list[tuple[Key, float]]:
+    """``fused`` plus the top ``floor`` of ``ranked`` it lacks, in ``ranked`` order, each with
+    its own RRF score."""
+    have = {key for key, _ in fused}
+    scores = dict(fused_all)
+    return fused + [(key, scores[key]) for key, _ in ranked[:floor] if key not in have]
+
+
 # ── the pipeline ────────────────────────────────────────────────────────────────────────────
 
 
@@ -303,6 +321,7 @@ def retrieve(
     fused_k: int = FUSED_K,
     final_k: int = FINAL_K,
     sparse_floor: int = SPARSE_FLOOR,
+    dense_floor: int = DENSE_FLOOR,
     law_as_of: date | None = None,
     kinds: Sequence[str] | None = None,
     mode: RetrievalMode = HYBRID,
@@ -331,9 +350,11 @@ def retrieve(
             # A strong sparse-only hit scores at most 1/(60 + rank) in RRF, below anything both
             # lists rank, so it can miss the top fused_k (#308). The sparse top `sparse_floor`
             # join the candidates anyway, after the fused ones, with their own RRF score.
-            have = {key for key, _ in fused}
-            scores = dict(fused_all)
-            fused += [(key, scores[key]) for key, _ in sparse[:sparse_floor] if key not in have]
+            fused = _with_floor(fused, fused_all, sparse, sparse_floor)
+        if dense_floor:
+            # A paraphrase with no shared keywords can rank well in the dense list only (#303:
+            # a Roman-Urdu question, translated, was 28th there and absent from the sparse list).
+            fused = _with_floor(fused, fused_all, dense, dense_floor)
         ranked = fused
     candidates = _passages(conn, [key for key, _ in ranked], scope)
     # A ranked key with no passage could only be a case chunk outside the scope; it is dropped.

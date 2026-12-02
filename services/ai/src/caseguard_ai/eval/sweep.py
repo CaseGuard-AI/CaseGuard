@@ -4,6 +4,7 @@
     pnpm eval:sweep -- --fused-k 20,30,40             # compare candidate-list sizes
     pnpm eval:sweep -- --ids dev-062 --fused-k 20,40
     pnpm eval:sweep -- --fused-k 20 --sparse-floor 0,20   # sparse top N always reranked
+    pnpm eval:sweep -- --dense-floor 0,30                   # dense top N always reranked
     pnpm eval:sweep -- --language ur --providers nvidia-nim   # translated first, as research does
 
 For each answerable dev row with a gold section, it runs ``hybrid.retrieve`` the way research
@@ -74,13 +75,18 @@ class Result:
     language: str
     fused_k: int
     sparse_floor: int = 0
+    dense_floor: int = 0
     ranks: dict[str, int | None] = field(default_factory=dict)
     candidates: int = 0
     question_en: str | None = None
 
     @property
     def variant(self) -> str:
-        return f"k{self.fused_k}" + (f"+s{self.sparse_floor}" if self.sparse_floor else "")
+        return (
+            f"k{self.fused_k}"
+            + (f"+s{self.sparse_floor}" if self.sparse_floor else "")
+            + (f"+d{self.dense_floor}" if self.dense_floor else "")
+        )
 
 
 def summarise(results: Sequence[Result]) -> dict[str, dict[str, Any]]:
@@ -158,10 +164,11 @@ def sweep(
     reranker: Any,
     fused_ks: Sequence[int],
     sparse_floors: Sequence[int] = (0,),
+    dense_floors: Sequence[int] = (0,),
     language: str | None = None,
     translate_question: Any = None,
 ) -> list[Result]:
-    """Retrieve every row at every (fused_k, sparse_floor). ``translate_question(row)`` gives the English
+    """Retrieve every row at every (fused_k, sparse_floor, dense_floor). ``translate_question(row)`` gives the English
     question for an Urdu or Roman-Urdu phrasing (research searches the translation)."""
     scope = Scope(user_id=EVAL_USER, account_id=EVAL_ACCOUNT)
     results: list[Result] = []
@@ -171,7 +178,7 @@ def sweep(
         if language:
             question = translate_question(row)
         as_of = date.fromisoformat(row["as_of"]) if row.get("as_of") else None
-        for k, floor in itertools.product(fused_ks, sparse_floors):
+        for k, floor, dfloor in itertools.product(fused_ks, sparse_floors, dense_floors):
             with engine.connect() as conn:
                 found = hybrid.retrieve(
                     conn,
@@ -182,6 +189,7 @@ def sweep(
                     fused_k=k,
                     final_k=ALL,
                     sparse_floor=floor,
+                    dense_floor=dfloor,
                     law_as_of=as_of,
                 )
                 lists = {
@@ -204,6 +212,7 @@ def sweep(
                 language=language or "en",
                 fused_k=k,
                 sparse_floor=floor,
+                dense_floor=dfloor,
                 ranks=ranks,
                 candidates=len(lists["fused"]),
                 question_en=question if language else None,
@@ -223,7 +232,7 @@ def _floors(value: str) -> list[int]:
     except ValueError:
         raise argparse.ArgumentTypeError(f"not a list of whole numbers: {value}") from None
     if not floors or floors[0] < 0:
-        raise argparse.ArgumentTypeError("each sparse floor must be 0 or more")
+        raise argparse.ArgumentTypeError("each floor must be 0 or more")
     return floors
 
 
@@ -242,6 +251,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--fused-k", type=_fused_ks, default=[hybrid.FUSED_K])
     parser.add_argument("--sparse-floor", type=_floors, default=[hybrid.SPARSE_FLOOR])
+    parser.add_argument("--dense-floor", type=_floors, default=[hybrid.DENSE_FLOOR])
     parser.add_argument("--ids", type=_ids, default=None, help="only these dev ids")
     parser.add_argument("--language", choices=list(PHRASINGS), default=None)
     parser.add_argument(
@@ -286,6 +296,7 @@ def main(argv: list[str] | None = None) -> int:
         reranker=deps.get_reranker(),
         fused_ks=args.fused_k,
         sparse_floors=args.sparse_floor,
+        dense_floors=args.dense_floor,
         language=args.language,
         translate_question=translate_question,
     )
@@ -296,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
             "run": str(uuid.uuid4()),
             "fused_k": args.fused_k,
             "sparse_floor": args.sparse_floor,
+            "dense_floor": args.dense_floor,
             "language": args.language or "en",
             "summary": summarise(results),
             "results": [r.__dict__ | {"variant": r.variant} for r in results],
