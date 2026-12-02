@@ -5,6 +5,7 @@
     pnpm eval:sweep -- --ids dev-062 --fused-k 20,40
     pnpm eval:sweep -- --fused-k 20 --sparse-floor 0,20   # sparse top N always reranked
     pnpm eval:sweep -- --dense-floor 0,30                   # dense top N always reranked
+    pnpm eval:sweep -- --rewrite 0,1 --providers nvidia-nim   # also search the statute-vocabulary rewrite
     pnpm eval:sweep -- --language ur --providers nvidia-nim   # translated first, as research does
 
 For each answerable dev row with a gold section, it runs ``hybrid.retrieve`` the way research
@@ -76,9 +77,11 @@ class Result:
     fused_k: int
     sparse_floor: int = 0
     dense_floor: int = 0
+    rewrite: bool = False
     ranks: dict[str, int | None] = field(default_factory=dict)
     candidates: int = 0
     question_en: str | None = None
+    search_query: str | None = None
 
     @property
     def variant(self) -> str:
@@ -86,6 +89,7 @@ class Result:
             f"k{self.fused_k}"
             + (f"+s{self.sparse_floor}" if self.sparse_floor else "")
             + (f"+d{self.dense_floor}" if self.dense_floor else "")
+            + ("+rw" if self.rewrite else "")
         )
 
 
@@ -165,11 +169,15 @@ def sweep(
     fused_ks: Sequence[int],
     sparse_floors: Sequence[int] = (0,),
     dense_floors: Sequence[int] = (0,),
+    rewrites: Sequence[bool] = (False,),
     language: str | None = None,
     translate_question: Any = None,
+    rewrite_question: Any = None,
 ) -> list[Result]:
     """Retrieve every row at every (fused_k, sparse_floor, dense_floor). ``translate_question(row)`` gives the English
-    question for an Urdu or Roman-Urdu phrasing (research searches the translation)."""
+    question for an Urdu or Roman-Urdu phrasing (research searches the translation).
+    ``rewrite_question(row, english)`` gives the statute-vocabulary search terms (#303), once
+    per row, for the variants with ``rewrite``."""
     scope = Scope(user_id=EVAL_USER, account_id=EVAL_ACCOUNT)
     results: list[Result] = []
     for row in rows:
@@ -178,7 +186,9 @@ def sweep(
         if language:
             question = translate_question(row)
         as_of = date.fromisoformat(row["as_of"]) if row.get("as_of") else None
-        for k, floor, dfloor in itertools.product(fused_ks, sparse_floors, dense_floors):
+        search = rewrite_question(row, question) if any(rewrites) else ""
+        variants = itertools.product(fused_ks, sparse_floors, dense_floors, rewrites)
+        for k, floor, dfloor, rw in variants:
             with engine.connect() as conn:
                 found = hybrid.retrieve(
                     conn,
@@ -190,6 +200,7 @@ def sweep(
                     final_k=ALL,
                     sparse_floor=floor,
                     dense_floor=dfloor,
+                    extra_queries=[search] if rw and search else [],
                     law_as_of=as_of,
                 )
                 lists = {
@@ -213,9 +224,11 @@ def sweep(
                 fused_k=k,
                 sparse_floor=floor,
                 dense_floor=dfloor,
+                rewrite=rw,
                 ranks=ranks,
                 candidates=len(lists["fused"]),
                 question_en=question if language else None,
+                search_query=search if rw else None,
             )
             results.append(result)
             print(
@@ -236,6 +249,16 @@ def _floors(value: str) -> list[int]:
     return floors
 
 
+def _switches(value: str) -> list[bool]:
+    try:
+        flags = sorted({int(v) for v in value.split(",") if v.strip()})
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a list of 0 and 1: {value}") from None
+    if not flags or not set(flags) <= {0, 1}:
+        raise argparse.ArgumentTypeError("--rewrite takes 0, 1 or 0,1")
+    return [bool(f) for f in flags]
+
+
 def _fused_ks(value: str) -> list[int]:
     try:
         ks = sorted({int(v) for v in value.split(",") if v.strip()})
@@ -252,10 +275,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--fused-k", type=_fused_ks, default=[hybrid.FUSED_K])
     parser.add_argument("--sparse-floor", type=_floors, default=[hybrid.SPARSE_FLOOR])
     parser.add_argument("--dense-floor", type=_floors, default=[hybrid.DENSE_FLOOR])
+    parser.add_argument(
+        "--rewrite", type=_switches, default=[False], help="0,1: without and with the rewrite"
+    )
     parser.add_argument("--ids", type=_ids, default=None, help="only these dev ids")
     parser.add_argument("--language", choices=list(PHRASINGS), default=None)
     parser.add_argument(
-        "--providers", type=_providers, default=None, help="for --language: who translates"
+        "--providers",
+        type=_providers,
+        default=None,
+        help="for --language and --rewrite: who translates and rewrites",
     )
     parser.add_argument("--out", default=None, help="also write the results as JSON here")
     return parser.parse_args(argv)
@@ -265,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     from caseguard_ai.api import deps
     from caseguard_ai.config import get_settings
-    from caseguard_ai.research.answer import translate
+    from caseguard_ai.research.answer import rewrite, translate
     from caseguard_ai.research.ask_cli import build_gateway
 
     _, rows = load_rows(heldout=False)
@@ -279,14 +308,18 @@ def main(argv: list[str] | None = None) -> int:
         print("no matching answerable dev rows", file=sys.stderr)
         return 2
 
-    translate_question = None
-    if args.language:
+    translate_question = rewrite_question = None
+    if args.language or any(args.rewrite):
         gateway = build_gateway(get_settings())
 
         def translate_question(row: dict[str, Any]) -> str:
             q = question_for(row, args.providers, args.language)
             english, _ = translate(gateway, q, args.language)
             return english
+
+        def rewrite_question(row: dict[str, Any], english: str) -> str:
+            search, _ = rewrite(gateway, question_for(row, args.providers), english)
+            return search
 
     started = time.perf_counter()
     results = sweep(
@@ -297,8 +330,10 @@ def main(argv: list[str] | None = None) -> int:
         fused_ks=args.fused_k,
         sparse_floors=args.sparse_floor,
         dense_floors=args.dense_floor,
+        rewrites=args.rewrite,
         language=args.language,
         translate_question=translate_question,
+        rewrite_question=rewrite_question,
     )
     print(format_results(results))
     print(f"\n{len(rows)} rows in {time.perf_counter() - started:.0f} s")
@@ -308,6 +343,7 @@ def main(argv: list[str] | None = None) -> int:
             "fused_k": args.fused_k,
             "sparse_floor": args.sparse_floor,
             "dense_floor": args.dense_floor,
+            "rewrite": args.rewrite,
             "language": args.language or "en",
             "summary": summarise(results),
             "results": [r.__dict__ | {"variant": r.variant} for r in results],

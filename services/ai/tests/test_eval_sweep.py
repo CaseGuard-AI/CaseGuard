@@ -78,3 +78,13 @@ def test_the_variant_names_both_floors() -> None:
     assert r.variant == "k20+s20"
     r.dense_floor = 30
     assert r.variant == "k20+s20+d30"
+    r.rewrite = True
+    assert r.variant == "k20+s20+d30+rw"
+
+
+def test_the_cli_takes_a_rewrite_switch() -> None:
+    assert parse_args(["--rewrite", "1,0"]).rewrite == [False, True]
+    assert parse_args([]).rewrite == [False]
+    for bad in (["--rewrite", "2"], ["--rewrite", "x"]):
+        with pytest.raises(SystemExit):
+            parse_args(bad)

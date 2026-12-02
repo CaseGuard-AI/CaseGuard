@@ -30,6 +30,7 @@ baseline and reports, row by row, whether the cited ``{act, section}`` sets matc
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import re
 import statistics
@@ -53,7 +54,13 @@ from caseguard_ai.research.answer import (
     generate,
 )
 from caseguard_ai.research.parse import answer_text
-from caseguard_ai.research.prompts import answer_b0_v1, answer_v1, answer_v2, translate_v2
+from caseguard_ai.research.prompts import (
+    answer_b0_v1,
+    answer_v1,
+    answer_v2,
+    rewrite_v1,
+    translate_v2,
+)
 from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.hybrid import Passage, Scope
 from caseguard_ai.retrieval.rrf import RRF_K
@@ -559,7 +566,10 @@ def configuration(
                 "fused_k": hybrid.FUSED_K,
                 "sparse_floor": hybrid.SPARSE_FLOOR,
                 "dense_floor": hybrid.DENSE_FLOOR,
+                "rewrite": config.rewrite,
             }
+            if config.rewrite:
+                prompts["rewrite"] = rewrite_v1.VERSION
         if config.rerank:
             pipeline["fused_k"] = hybrid.FUSED_K
             models["reranker"] = {
@@ -863,6 +873,8 @@ def cmd_run(
     written: list[Path] = []
     for name in names:
         config = BASELINES[name]
+        if args.rewrite is not None and config.retrieval == "hybrid":
+            config = dataclasses.replace(config, rewrite=args.rewrite == "on")
         pipeline, settings = build(config, args.providers)
         pipeline.language = language
         corpus = corpus_state(pipeline.engine, args.corpus_label)
@@ -1000,6 +1012,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         choices=list(PHRASINGS),
         default=None,
         help="ask the rows that have this phrasing in Urdu (ur) or Roman Urdu (roman_ur)",
+    )
+    parser.add_argument(
+        "--rewrite",
+        choices=["on", "off"],
+        default=None,
+        help="hybrid baselines: also search the statute-vocabulary rewrite (#303); "
+        "default: as the baseline is configured",
     )
     args = parser.parse_args(argv)
     args.command = "run"

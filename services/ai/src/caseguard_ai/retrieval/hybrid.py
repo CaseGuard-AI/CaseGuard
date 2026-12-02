@@ -24,6 +24,11 @@
   On the 58 answerable dev rows in English the gold section reached the final 8 for 56 instead
   of 55, none lost it, and the cross-encoder scored about 29 candidates instead of 20. A
   ``FUSED_K`` of 40 also found it but pushed dev-014's gold out of the final 8.
+- **Extra queries** (#303, plan 0089): research can pass an LLM rewrite of the question in
+  statute vocabulary. Each extra query adds a dense and a sparse list to RRF, so it only adds
+  candidates; the floors, the trace and the cross-encoder still read the question. A question
+  in everyday words ("can a court say I am my father's heir?") shares no words with SRA s.42,
+  and neither list found it on the dev set.
 - **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
   ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
 - **Urdu** (PRD §8.3, #281): research passes the English translation of an Urdu or
@@ -322,6 +327,7 @@ def retrieve(
     final_k: int = FINAL_K,
     sparse_floor: int = SPARSE_FLOOR,
     dense_floor: int = DENSE_FLOOR,
+    extra_queries: Sequence[str] = (),
     law_as_of: date | None = None,
     kinds: Sequence[str] | None = None,
     mode: RetrievalMode = HYBRID,
@@ -334,9 +340,15 @@ def retrieve(
     ``mode`` and ``rerank`` exist for the evaluation baselines (PRD §11, #276); the defaults
     are the production pipeline. ``mode="dense"`` runs no sparse search and no fusion: the
     dense list is the candidate list. ``rerank=False`` keeps the candidates in their ranked
-    order instead of scoring them with the cross-encoder."""
+    order instead of scoring them with the cross-encoder.
+
+    ``extra_queries`` (#303) are other wordings of the question, such as the statute-vocabulary
+    rewrite. In hybrid mode each adds a dense and a sparse list to the fusion, so it can only
+    add candidates; the floors, the trace's dense and sparse lists, and the cross-encoder all
+    use ``question``. Dense mode ignores them."""
     check_corpus(conn, embedder)
-    (query_vector,) = embedder.embed([question])
+    extras = [q for q in extra_queries if q.strip() and q.strip() != question.strip()]
+    query_vector, *extra_vectors = embedder.embed([question, *extras])
     dense = dense_search(conn, query_vector, scope, dense_k, law_as_of, kinds)
     sparse: list[tuple[Key, float]] = []
     fused: list[tuple[Key, float]] = []
@@ -344,7 +356,11 @@ def retrieve(
         ranked = dense[:fused_k] if rerank else dense
     else:
         sparse = sparse_search(conn, question, scope, sparse_k, law_as_of, kinds)
-        fused_all = fuse([[key for key, _ in dense], [key for key, _ in sparse]], k=RRF_K)
+        lists = [dense, sparse]
+        for extra, vector in zip(extras, extra_vectors, strict=True):
+            lists.append(dense_search(conn, vector, scope, dense_k, law_as_of, kinds))
+            lists.append(sparse_search(conn, extra, scope, sparse_k, law_as_of, kinds))
+        fused_all = fuse([[key for key, _ in ranked] for ranked in lists], k=RRF_K)
         fused = fused_all[:fused_k]
         if sparse_floor:
             # A strong sparse-only hit scores at most 1/(60 + rank) in RRF, below anything both
