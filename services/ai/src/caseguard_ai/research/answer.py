@@ -45,7 +45,7 @@ from typing import Any, Literal
 
 from sqlalchemy import Engine
 
-from caseguard_ai.gateway.client import ModelGateway
+from caseguard_ai.gateway.client import GatewayError, ModelGateway
 from caseguard_ai.gateway.providers import ProviderConfig
 from caseguard_ai.ingest.embedder import Embedder
 from caseguard_ai.research import language as lang
@@ -54,7 +54,7 @@ from caseguard_ai.research.parse import Reply, parse_reply
 from caseguard_ai.research.prompts import answer_b0_v1 as b0_prompt
 from caseguard_ai.research.prompts import answer_v1 as prompt
 from caseguard_ai.research.prompts import answer_v2 as prompt_v2
-from caseguard_ai.research.prompts import translate_v2
+from caseguard_ai.research.prompts import rewrite_v1, translate_v2
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval, Scope, retrieve
 from caseguard_ai.retrieval.reranker import Reranker
 from caseguard_ai.temporal.lookup import Coverage, coverage_for, section_key
@@ -168,15 +168,19 @@ class PipelineConfig:
       ``none`` (B0: no passages; the model answers from its own knowledge with prompt
       ``answer-b0-v1``, so its reply has no ``[[p:N]]`` markers and nothing can be verified).
     - ``rerank``: the cross-encoder over the candidates. Ignored when ``retrieval`` is ``none``.
+    - ``rewrite``: also search an LLM rewrite of the question in statute vocabulary (#303,
+      plan 0089). Hybrid retrieval only.
     """
 
     retrieval: RetrievalSetting = "hybrid"
     rerank: bool = True
+    rewrite: bool = False
 
     @property
     def label(self) -> str:
         reranked = self.rerank and self.retrieval != "none"
-        return self.retrieval + ("+rerank" if reranked else "")
+        rewritten = self.rewrite and self.retrieval == "hybrid"
+        return self.retrieval + ("+rerank" if reranked else "") + ("+rewrite" if rewritten else "")
 
 
 DEFAULT_PIPELINE = PipelineConfig()
@@ -229,6 +233,25 @@ def translate(gateway: ModelGateway, q: Question, question_language: str) -> tup
     return translate_v2.parse(result.text) or q.question, result.model
 
 
+def rewrite(gateway: ModelGateway, q: Question, english: str) -> tuple[str, str | None]:
+    """Search terms for ``english`` in statute vocabulary (#303) and the model that wrote
+    them. A failed or empty rewrite gives "" and retrieval searches the question alone: the
+    rewrite can only add candidates, so losing it never fails the answer."""
+    try:
+        result = gateway.chat(
+            "generation",
+            [
+                {"role": "system", "content": rewrite_v1.SYSTEM},
+                {"role": "user", "content": rewrite_v1.user_message(english)},
+            ],
+            q.allowed_providers,
+            override=q.generation_override,
+        )
+    except GatewayError:
+        return "", None
+    return rewrite_v1.parse(result.text), result.model
+
+
 def generate(
     engine: Engine,
     q: Question,
@@ -279,6 +302,15 @@ def generate(
             "question_en": english,
         }
 
+    searched: dict[str, Any] = {}
+    extra_queries: list[str] = []
+    if config.rewrite and config.retrieval == "hybrid":
+        search, rewriter = rewrite(gateway, q, english or q.question)
+        searched = {"rewrite_prompt": rewrite_v1.VERSION, "rewrite_model": rewriter}
+        if search:
+            searched["search_query"] = search
+            extra_queries.append(search)
+
     with engine.connect() as conn:
         found = retrieve(
             conn,
@@ -289,6 +321,7 @@ def generate(
             law_as_of=q.law_as_of,
             mode=config.retrieval,
             rerank=config.rerank,
+            extra_queries=extra_queries,
         )
         coverage = coverage_for(conn, found.passages, q.law_as_of)
     found = as_of_text(found, coverage)
@@ -308,6 +341,7 @@ def generate(
     if localised:
         models["language"] = language
     models |= translated
+    models |= searched
     if coverage:
         models["temporal"] = [
             coverage[p.chunk_id].trace(p.chunk_id) for p in passages if p.chunk_id in coverage

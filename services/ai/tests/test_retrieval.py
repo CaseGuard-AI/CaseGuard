@@ -141,7 +141,7 @@ def _case_chunk(engine: Engine, user: uuid.UUID, case: uuid.UUID, body: str) -> 
         )
 
 
-def _ask(conn: Connection, question: str, scope: Scope, **kw: int):  # type: ignore[no-untyped-def]
+def _ask(conn: Connection, question: str, scope: Scope, **kw: Any):  # type: ignore[no-untyped-def]
     return retrieve(conn, question, scope, HashEmbedder(), OverlapReranker(), **kw)
 
 
@@ -219,6 +219,35 @@ def test_the_dense_floor_adds_the_dense_top_hits_fusion_left_out(engine: Engine)
 
 def test_the_dense_floor_is_off_by_default() -> None:
     assert hybrid.DENSE_FLOOR == 0
+
+
+@db
+def test_an_extra_query_adds_candidates_but_the_question_keeps_its_lists(engine: Engine) -> None:
+    # #303: the statute-vocabulary rewrite is fused in; the trace and the floors stay the question's.
+    with engine.connect() as conn:
+        bare = _ask(conn, "extreme provocation", scope(), sparse_floor=0)
+        both = _ask(
+            conn,
+            "extreme provocation",
+            scope(),
+            sparse_floor=0,
+            extra_queries=["non-bailable offence"],
+        )
+        alone = _ask(conn, "non-bailable offence", scope(), sparse_floor=0)
+    assert both.dense == bare.dense and both.sparse == bare.sparse
+    fused = {e["chunkId"] for e in both.fused}
+    assert {e["chunkId"] for e in alone.sparse[:1]} <= fused
+    assert len(fused) == len(both.fused)
+
+
+@db
+def test_a_blank_or_repeated_extra_query_changes_nothing(engine: Engine) -> None:
+    with engine.connect() as conn:
+        bare = _ask(conn, "extreme provocation", scope())
+        same = _ask(
+            conn, "extreme provocation", scope(), extra_queries=[" ", "extreme provocation"]
+        )
+    assert same.fused == bare.fused
 
 
 # ── FR-CASE-6: the marker-document test ────────────────────────────────────────────────────

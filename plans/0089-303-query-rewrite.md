@@ -1,0 +1,46 @@
+> **Status:** In progress · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** –
+
+# #303: rewrite plain-language questions into statute vocabulary before retrieval
+
+## Context
+Plans 0087/0088 showed that #303 is a **plain-language gap**, not a translation bug. When a question uses none of the statute's words, the gold section isn't in the dense or the sparse top 50, in any language:
+- dev-072 ("can a court declare I am my father's heir?") and dev-073 (the proviso in plain words) miss in en, ur and roman_ur.
+- dev-065, dev-071 (en) and dev-067 (roman_ur) miss for the same reason.
+- The retrieval floors can't help, because the gold isn't in either list. Dense floor 30 also cost dev-014.
+
+Held-out stays unread. Everything here is measured on dev.
+
+## Approach: multi-query retrieval with an LLM rewrite
+1. **A new prompt, `research/prompts/rewrite_v1.py`.** The input is the English question (the translation, for ur/roman_ur). The output is one line of search terms in the vocabulary Pakistani statutes use, for example "suit for declaration of legal character as heir, Specific Relief Act". Rules:
+   - Never answer the question.
+   - **Never add a section number** the question didn't contain. A wrong guess pulls in the wrong section, as CPC O.II r.2 did for heldout-031.
+   - Keep any act, section or term the question already names.
+   - Same versioning rule as translate: change only by adding v2.
+2. **`hybrid.retrieve(..., extra_queries=())`.** Each extra query adds a dense list and a sparse list, and RRF fuses all of them (`fuse()` already takes N lists). The sparse/dense floors stay on the original question's lists. The **reranker still scores against the original English question**, so the rewrite can only add candidates, never re-score them. Cost: one more embedding and one more sparse query.
+3. **`research/answer.py`.** After `translate`, a `rewrite(gateway, english)` call (temperature 0). An empty or failed rewrite falls back to no extra query, so the answer never fails because of the rewrite. `PipelineConfig.rewrite: bool`, recorded in models/trace: `rewrite_prompt`, `rewrite_model`, `search_query`.
+   - **Default off** until the sweep passes, then flipped on in the same PR.
+   - B0 is unaffected. B1/B2 get `rewrite` in their recorded config.
+4. **Cost:** English questions gain one LLM call (about 4–8 s on NIM). Urdu ones gain a second call after translate. Merging translate and rewrite into one call is a later step, if the latency matters.
+
+## Measurement
+- `eval:sweep --rewrite 0,1` (needs `--providers`, also for en) runs both variants on the same rows, and the summary lists the rows lost or gained. `--out` also records `search_query` for **dev** rows, to inspect.
+- **Colab:** every answerable dev row in en (70), ur and roman_ur, at k20+s20.
+- **Acceptance (#308 bar):**
+  - no row loses its gold from the final 8 in any language;
+  - gains on dev-065/067/071/072/073;
+  - the mean candidate count is reported.
+- If the rewrite loses rows, try "rewrite only when the question names no act or section" before giving up.
+- Then one B2 `eval:run` on dev, en + ur + roman_ur, to check that answers/citations don't regress. The held-out recheck (#303, #321) waits for the next measured run.
+
+## Files
+- New: `services/ai/src/caseguard_ai/research/prompts/rewrite_v1.py`
+- `retrieval/hybrid.py` (`extra_queries`), `research/answer.py` (`rewrite`, `PipelineConfig.rewrite`), `eval/sweep.py` (`--rewrite`), `eval/run.py` (records it)
+- Tests:
+  - `test_retrieval.py`: extra queries add candidates, keep the floors, rerank against the original question.
+  - New `test_rewrite_prompt.py`: parse, empty reply → no query.
+  - `test_eval_sweep.py`: CLI and variant name.
+  - `test_answer*.py`: a failed rewrite falls back, and the trace fields are recorded.
+- Docs: `eval/README.md`, the `hybrid.py` docstring, the PRD §8.2 retrieval row, the CHANGELOG and work log in the follow-up docs PR.
+
+## Verification
+- Locally: ruff, mypy and pytest (DB tests in CI). Before merging, the Colab sweep and the dev `eval:run` results go into this plan.

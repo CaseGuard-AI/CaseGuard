@@ -48,6 +48,8 @@ To compare a few rows without running the whole English set, pick them by id: `-
 ```bash
 pnpm eval:sweep -- --fused-k 20,40 --sparse-floor 0,20   # compare variants; the summary lists rows lost or gained
 pnpm eval:sweep -- --dense-floor 0,30                    # dense top N always reranked (off by default, #303)
+pnpm eval:sweep -- --rewrite 0,1 --providers nvidia-nim  # also search the statute-vocabulary rewrite (#303)
+pnpm eval:run -- --rewrite on --providers nvidia-nim     # B2 with the rewrite, before it is the default
 pnpm eval:sweep -- --ids dev-062
 pnpm eval:sweep -- --language ur --providers nvidia-nim  # translated first, as research does
 ```
