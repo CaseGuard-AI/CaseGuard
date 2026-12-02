@@ -68,3 +68,13 @@ def test_the_cli_parses_lists_and_refuses_bad_values() -> None:
         with pytest.raises(SystemExit):
             parse_args(bad)
     assert isinstance(parse_args([]), argparse.Namespace)
+    assert parse_args(["--dense-floor", "30,0"]).dense_floor == [0, 30]
+    with pytest.raises(SystemExit):
+        parse_args(["--dense-floor", "-1"])
+
+
+def test_the_variant_names_both_floors() -> None:
+    r = _r("dev-067", 20, 20, 1)
+    assert r.variant == "k20+s20"
+    r.dense_floor = 30
+    assert r.variant == "k20+s20+d30"

@@ -558,6 +558,7 @@ def configuration(
                 "rrf_k": RRF_K,
                 "fused_k": hybrid.FUSED_K,
                 "sparse_floor": hybrid.SPARSE_FLOOR,
+                "dense_floor": hybrid.DENSE_FLOOR,
             }
         if config.rerank:
             pipeline["fused_k"] = hybrid.FUSED_K
