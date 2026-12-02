@@ -1,4 +1,4 @@
-> **Status:** Done · **Issue:** [#321](https://github.com/CaseGuard-AI/CaseGuard/issues/321), [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** see branch `fix/321-theft-scenario-rows`
+> **Status:** Done · **Issue:** [#321](https://github.com/CaseGuard-AI/CaseGuard/issues/321), [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** [#324](https://github.com/CaseGuard-AI/CaseGuard/pull/324)
 
 # #321 / #303: theft scenarios and plain-language SRA s.42 rows
 
