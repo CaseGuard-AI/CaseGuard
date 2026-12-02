@@ -55,7 +55,9 @@ FINAL_K = 8
 # top FUSED_K (#308). Equal to FUSED_K: both lists get the same reach. 0 = off.
 SPARSE_FLOOR = 20
 # The same for the dense list (#303): the dense top N join the candidates after the fused and
-# sparse-floor ones. 0 = off; the sweep sets the value.
+# sparse-floor ones. 0 = off. Measured on dev 2026-12-02 (plan 0087): 30 recovers dev-067 in
+# Roman Urdu and dev-009 in English, but any dense floor pushes dev-014's gold out of the
+# final 8, so it stays off. `eval:sweep --dense-floor` re-measures it.
 DENSE_FLOOR = 0
 
 # ts_rank_cd normalisation: divide by 1 + log(document length) (#303).

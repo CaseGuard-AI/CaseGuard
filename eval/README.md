@@ -47,6 +47,7 @@ To compare a few rows without running the whole English set, pick them by id: `-
 
 ```bash
 pnpm eval:sweep -- --fused-k 20,40 --sparse-floor 0,20   # compare variants; the summary lists rows lost or gained
+pnpm eval:sweep -- --dense-floor 0,30                    # dense top N always reranked (off by default, #303)
 pnpm eval:sweep -- --ids dev-062
 pnpm eval:sweep -- --language ur --providers nvidia-nim  # translated first, as research does
 ```
