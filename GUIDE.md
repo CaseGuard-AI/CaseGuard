@@ -285,7 +285,9 @@ More: [handoff gotchas](docs/engineering/handoff.md#5-gotchas) and [session hand
 | Document | For |
 |---|---|
 | [PRD](docs/PRD.md) | Scope, requirements, milestones |
-| [Handoff](docs/engineering/handoff.md) and [session handoff](docs/engineering/session-handoff.md) | Where the work stands, and what to pick up next |
+| **[Session handoff](docs/engineering/session-handoff.md)** | **Start here:** where the work stands, and task cards T0–T9 with exact commands |
+| [`AGENTS.md`](AGENTS.md) | Rules for AI coding assistants (Claude Code, Copilot, Antigravity, …) |
+| [Team handoff](docs/engineering/handoff.md) | Older team-level handoff and roles |
 | [CHANGELOG](CHANGELOG.md) | What has been built, change by change |
 | [Local setup](docs/engineering/local-setup.md) | Full setup, with and without Docker |
 | [Contributing](CONTRIBUTING.md) and [branching & release](docs/engineering/branching-and-release.md) | How to work in this repo |
