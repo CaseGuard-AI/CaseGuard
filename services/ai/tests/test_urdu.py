@@ -107,6 +107,11 @@ def _scripted(messages: list[dict[str, str]]) -> str:
     return "NOT_ANSWERABLE"
 
 
+def _translations(gateway: FakeGateway) -> list[Any]:
+    """The translate calls; production also makes a rewrite call (#303), tested elsewhere."""
+    return [c for c in gateway.calls if c[0]["content"] == translate_v2.SYSTEM]
+
+
 def _generate(
     monkeypatch: pytest.MonkeyPatch, question: str, language: str | None = None
 ) -> tuple[answer.Generated, FakeGateway, dict[str, Any]]:
@@ -137,7 +142,7 @@ def test_a_roman_urdu_question_is_translated_and_both_versions_are_kept(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     g, gateway, seen = _generate(monkeypatch, ROMAN)
-    (call,) = gateway.calls  # nothing retrieved, so only the translation ran
+    (call,) = _translations(gateway)
     assert call[0]["content"] == translate_v2.SYSTEM
     assert call[1]["content"] == f"Question (Roman Urdu): {ROMAN}\nEnglish:"
     assert g.language == "roman_ur" and g.translation == ENGLISH
@@ -161,7 +166,7 @@ def test_an_urdu_script_question_is_searched_in_english(
 
 def test_an_english_question_is_never_translated(monkeypatch: pytest.MonkeyPatch) -> None:
     g, gateway, seen = _generate(monkeypatch, "What is the punishment of qatl-i-amd?")
-    assert gateway.calls == []
+    assert _translations(gateway) == []
     assert g.language == "en" and g.translation is None
     assert seen["question"] == "What is the punishment of qatl-i-amd?"
     assert g.models["prompt"] == "answer-v1"
@@ -172,9 +177,13 @@ def test_the_callers_language_wins_but_english_text_is_not_translated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     g, gateway, _ = _generate(monkeypatch, "What is the punishment of qatl-i-amd?", "ur")
-    assert gateway.calls == [] and g.language == "ur" and g.models["prompt"] == "answer-v2"
+    assert _translations(gateway) == [] and g.language == "ur" and g.models["prompt"] == "answer-v2"
     g, gateway, _ = _generate(monkeypatch, ROMAN, "en")  # answered in English, still translated
-    assert len(gateway.calls) == 1 and g.language == "en" and g.models["prompt"] == "answer-v1"
+    assert (
+        len(_translations(gateway)) == 1
+        and g.language == "en"
+        and g.models["prompt"] == "answer-v1"
+    )
     assert g.translation == ENGLISH
 
 
@@ -412,6 +421,7 @@ def test_a_language_run_records_its_language_and_prompts(tmp_path: Any) -> None:
         "answer": "answer-v2",
         "translate": "translate-v2",
         "support": "support-v1",
+        "rewrite": "rewrite-v1",
     }
     english = ev.configuration("B2", ev.BASELINES["B2"], FakeSettings(), StubSupportChecker())
     assert "language" not in english and english["prompts"]["answer"] == "answer-v1"

@@ -28,7 +28,8 @@
   statute vocabulary. Each extra query adds a dense and a sparse list to RRF, so it only adds
   candidates; the floors, the trace and the cross-encoder still read the question. A question
   in everyday words ("can a court say I am my father's heir?") shares no words with SRA s.42,
-  and neither list found it on the dev set.
+  and neither list found it on the dev set. With the rewrite on, the dev sweep lost no row and
+  gained dev-009/065/071 (en) and dev-067 (roman_ur); dev-072/073 still miss.
 - **Evaluation baselines** (PRD §11, #276): ``mode="dense"`` (dense only, no fusion) and
   ``rerank=False`` switch parts off for B1. The defaults are the pipeline above.
 - **Urdu** (PRD §8.3, #281): research passes the English translation of an Urdu or

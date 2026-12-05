@@ -21,7 +21,8 @@ QUESTION = "My brother says I am not our father's heir. Can a court say I am?"
 TERMS = "suit for declaration of legal character as heir, Specific Relief Act"
 ROMAN = "Bhai kehta hai main abbu ka waris nahi hoon. Kya court keh sakti hai?"
 ENGLISH = "My brother says I am not father's heir. Can the court say I am?"
-REWRITE = PipelineConfig(rewrite=True)
+REWRITE = DEFAULT_PIPELINE  # on by default since the dev sweep (plan 0089)
+NO_REWRITE = PipelineConfig(rewrite=False)
 
 
 class _Engine:
@@ -80,7 +81,7 @@ def test_the_rewrite_is_searched_next_to_the_question(monkeypatch: pytest.Monkey
     assert seen["question"] == QUESTION and seen["extra_queries"] == [TERMS]
     assert g.models["rewrite_prompt"] == "rewrite-v1" and g.models["search_query"] == TERMS
     assert g.models["rewrite_model"] == "qwen2.5:7b"
-    assert g.models["pipeline"] == "hybrid+rerank+rewrite"
+    assert "pipeline" not in g.models  # production traces keep their shape
 
 
 def test_a_translated_question_is_rewritten_from_its_english(
@@ -94,11 +95,14 @@ def test_a_translated_question_is_rewritten_from_its_english(
     assert g.models["question_en"] == ENGLISH and g.models["search_query"] == TERMS
 
 
-def test_the_rewrite_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert DEFAULT_PIPELINE.rewrite is False
-    g, gateway, seen = _generate(monkeypatch, QUESTION, DEFAULT_PIPELINE)
+def test_the_rewrite_is_on_by_default_and_can_be_turned_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert DEFAULT_PIPELINE.rewrite is True
+    g, gateway, seen = _generate(monkeypatch, QUESTION, NO_REWRITE)
     assert gateway.calls == [] and seen["extra_queries"] == []
-    assert not {"rewrite_prompt", "rewrite_model", "search_query", "pipeline"} & set(g.models)
+    assert g.models["pipeline"] == "hybrid+rerank"
+    assert not {"rewrite_prompt", "rewrite_model", "search_query"} & set(g.models)
 
 
 def test_dense_retrieval_never_rewrites(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -139,13 +143,13 @@ def test_rewrite_v1_never_invents_a_section_number() -> None:
 
 
 def test_the_run_file_records_the_rewrite() -> None:
-    on = ev.configuration(
+    on = ev.configuration("B2", DEFAULT_PIPELINE, FakeSettings(), StubSupportChecker())
+    off = ev.configuration(
         "B2",
-        dataclasses.replace(DEFAULT_PIPELINE, rewrite=True),
+        dataclasses.replace(DEFAULT_PIPELINE, rewrite=False),
         FakeSettings(),
         StubSupportChecker(),
     )
-    off = ev.configuration("B2", DEFAULT_PIPELINE, FakeSettings(), StubSupportChecker())
     assert on["pipeline"]["rewrite"] is True and on["prompts"]["rewrite"] == "rewrite-v1"
     assert off["pipeline"]["rewrite"] is False and "rewrite" not in off["prompts"]
 

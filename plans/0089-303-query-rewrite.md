@@ -32,6 +32,19 @@ Held-out stays unread. Everything here is measured on dev.
 - If the rewrite loses rows, try "rewrite only when the question names no act or section" before giving up.
 - Then one B2 `eval:run` on dev, en + ur + roman_ur, to check that answers/citations don't regress. The held-out recheck (#303, #321) waits for the next measured run.
 
+## Result: dev sweep (Colab, 2026-12-05, k20+s20, nvidia-nim rewrites)
+| lang | rows | final, rewrite off | final, rewrite on | lost | gained | mean candidates |
+|---|---|---|---|---|---|---|
+| en | 70 | 63 | **66** | none | dev-009, dev-065, dev-071 | 29.1 → 29.9 |
+| ur | 17 | 15 | 15 | none | none | 29.7 → 31.5 |
+| roman_ur | 17 | 14 | **15** | none | dev-067 | 30.0 → 31.0 |
+
+- No row lost its gold from the final 8 in any language. Small rerank shifts stay inside 8 (dev-014 8→7, dev-074 4→5, dev-068 5→4).
+- **dev-072 and dev-073 still miss in all three languages.** The rewrite doesn't reach a section the question shares no words with, even in statute vocabulary. They stay open under #303.
+- **Decision:** the rewrite is on by default (`PipelineConfig.rewrite = True`), so production and B2 change; B0/B1 don't (they aren't hybrid).
+- **Cost:** about 2–15 s more per question (one NIM call; median about 4 s).
+- Still to do before merge: one dev B2 `eval:run` (en + ur + roman_ur) to confirm that answers and citations don't regress.
+
 ## Files
 - New: `services/ai/src/caseguard_ai/research/prompts/rewrite_v1.py`
 - `retrieval/hybrid.py` (`extra_queries`), `research/answer.py` (`rewrite`, `PipelineConfig.rewrite`), `eval/sweep.py` (`--rewrite`), `eval/run.py` (records it)

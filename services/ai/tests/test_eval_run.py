@@ -324,7 +324,7 @@ def test_the_baselines_reach_retrieve(
 
 def test_the_default_pipeline_is_b2() -> None:
     assert ev.BASELINES["B2"] == DEFAULT_PIPELINE == PipelineConfig("hybrid", True)
-    assert DEFAULT_PIPELINE.label == "hybrid+rerank"
+    assert DEFAULT_PIPELINE.label == "hybrid+rerank+rewrite"  # #303, plan 0089
 
 
 def test_a_b0_question_is_scored_from_its_prose() -> None:
@@ -434,7 +434,11 @@ def test_the_run_file_records_its_configuration(tmp_path: Path) -> None:
     }
     config = run["config"]
     assert config["baseline"] == "B2" and config["verifier_version"]
-    assert config["prompts"] == {"answer": "answer-v1", "support": "support-v1"}
+    assert config["prompts"] == {
+        "answer": "answer-v1",
+        "support": "support-v1",
+        "rewrite": "rewrite-v1",
+    }
     assert config["models"]["generation"]["model"] == "qwen2.5:7b"
     assert config["models"]["generation"]["temperature"] == 0.0
     assert set(config["models"]) == {"generation", "embedding", "support", "judge", "reranker"}

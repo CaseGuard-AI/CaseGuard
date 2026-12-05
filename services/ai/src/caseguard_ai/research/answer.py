@@ -169,12 +169,13 @@ class PipelineConfig:
       ``answer-b0-v1``, so its reply has no ``[[p:N]]`` markers and nothing can be verified).
     - ``rerank``: the cross-encoder over the candidates. Ignored when ``retrieval`` is ``none``.
     - ``rewrite``: also search an LLM rewrite of the question in statute vocabulary (#303,
-      plan 0089). Hybrid retrieval only.
+      plan 0089). Hybrid retrieval only. On by default since the dev sweep: no row lost,
+      dev-009/065/071 (en) and dev-067 (roman_ur) gained.
     """
 
     retrieval: RetrievalSetting = "hybrid"
     rerank: bool = True
-    rewrite: bool = False
+    rewrite: bool = True
 
     @property
     def label(self) -> str:
