@@ -58,7 +58,7 @@ def _generate(
         return Retrieval(passages=[])
 
     monkeypatch.setattr(answer, "retrieve", fake_retrieve)
-    gateway = FakeGateway(reply)
+    gateway = FakeGateway(reply, rewrites=True)
     q = answer.Question(uuid.uuid4(), question, Scope(uuid.uuid4(), uuid.uuid4()))
     g = answer.generate(
         _Engine(),  # type: ignore[arg-type]

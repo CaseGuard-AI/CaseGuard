@@ -29,6 +29,7 @@ from caseguard_ai.ingest.embed import run
 from caseguard_ai.ingest.embedder import HashEmbedder
 from caseguard_ai.ingest.load import load
 from caseguard_ai.main import app
+from caseguard_ai.research.prompts import rewrite_v1
 from caseguard_ai.retrieval.reranker import OverlapReranker
 from caseguard_ai.trust.support import StubSupportChecker, SupportResult
 from tests.conftest import TOKEN
@@ -74,11 +75,14 @@ def conforms(name: str, body: Any) -> None:
 
 
 class FakeGateway:
-    """The gateway's interface: an allow-list check, then a scripted reply."""
+    """The gateway's interface: an allow-list check, then a scripted reply. The
+    statute-vocabulary rewrite (#303) gets an empty reply (no extra query) and is kept in
+    ``rewrites``, not ``calls``: these tests script the answer, not the search."""
 
     def __init__(self, reply: Reply, *, fail: bool = False) -> None:
         self.reply, self.fail = reply, fail
         self.calls: list[list[dict[str, str]]] = []
+        self.rewrites: list[list[dict[str, str]]] = []
         self.overrides: list[ProviderConfig | None] = []
 
     def provider_for(
@@ -101,6 +105,9 @@ class FakeGateway:
         override: ProviderConfig | None = None,
     ) -> ChatResult:
         self.provider_for(role, allowed, override)
+        if messages[0]["content"] == rewrite_v1.SYSTEM:
+            self.rewrites.append(messages)
+            return ChatResult("", "ollama", "qwen2.5:7b", 5, "stop", {})
         self.calls.append(messages)
         self.overrides.append(override)
         provider, model = (override.id, override.model) if override else ("ollama", "qwen2.5:7b")
