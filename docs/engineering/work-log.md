@@ -585,3 +585,28 @@ The two ran one after the other, because both change `answer.py` and `hybrid.py`
   - **Decision: keep the defaults.** Every dense floor costs `dev-014` (8th → 9th), the same as `FUSED_K` 40 did. Sparse floor 30 would be fitted to one row (rank 26) and costs 28% more reranking.
 - **CI.** A GitHub Actions outage on 2026-12-02 left #322 with no checks until it ended. TruffleHog then failed on a ghcr.io image pull (not a finding), and a re-run passed. The PR title type must be `test`/`feat`/…; `eval` is only a scope.
 - **Next.** #321: scenario-style dev rows that never say "theft". #303: query expansion, or deeper reranking that keeps `dev-014`. Then one measured held-out run for both.
+
+### Statute-vocabulary query rewrite, on by default (#303, PR #325, plan 0089) (2026-12-03 to 12-06)
+- **What.** A new prompt `rewrite-v1` turns the English question (for Urdu and Roman Urdu, the translation) into one line of statute-vocabulary search terms. It never adds a section number. `hybrid.retrieve(extra_queries=)` fuses a dense list and a sparse list per extra query into RRF. The floors, the trace and the cross-encoder still read the original question, so the rewrite only adds candidates. `PipelineConfig.rewrite` is **on by default**. If the rewrite fails or comes back empty, retrieval searches the question alone.
+- **Retrieval sweep** (dev, k20+s20; gold section in the final 8):
+
+| lang | off | on | lost | gained |
+|---|---|---|---|---|
+| en (70) | 63 | 66 | none | dev-009, 065, 071 |
+| ur (17) | 15 | 15 | none | none |
+| roman_ur (17) | 14 | 15 | none | dev-067 |
+
+- **B2 answers, en, 78 rows:**
+  - correct: 0.910 → 0.936
+  - citation precision: 0.798 → 0.842
+  - recall: 0.900 → 0.929
+  - no row went from ok to miss
+  - p50 latency: 12 s → 18 s
+- **ur and roman_ur** (rewrite on only): both 0.824 correct, 14/17.
+  - Both miss dev-072 and dev-073.
+  - ur also has an ERR on dev-026 (the generation token budget ran out).
+  - roman_ur also misses dev-062. Its gold section was retrieved, but the model cited nothing.
+- **Still open under #303.** dev-072 and dev-073 (plain-language SRA s.42) miss in every language: even the rewrite doesn't reach the section. The held-out recheck (heldout-031; heldout-005 for #321) waits for the next measured run.
+- **Lessons.**
+  - The DB tests are skipped locally without `AI_TEST_DATABASE_URL`. The first CI run failed in about 50 of them, because their fake gateways scripted only the answer call. The fakes now give the rewrite an empty reply (`gateway.rewrites`).
+  - PowerShell 5.1 `Get-Content | Set-Content -Encoding utf8` garbled a plan file's `·`/`–`. Edit files with an editor tool or Python with an explicit `encoding="utf-8"`.

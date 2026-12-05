@@ -22,6 +22,7 @@ from caseguard_ai.eval import run as ev
 from caseguard_ai.gateway.client import ChatResult, GatewayError
 from caseguard_ai.research import answer
 from caseguard_ai.research.answer import DEFAULT_PIPELINE, PipelineConfig
+from caseguard_ai.research.prompts import rewrite_v1
 from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval, Scope
 from caseguard_ai.trust.support import StubSupportChecker
@@ -53,9 +54,17 @@ ROW_NONE = {
 
 
 class FakeGateway:
-    def __init__(self, reply: Callable[[list[dict[str, str]]], str]) -> None:
+    """A scripted gateway. The statute-vocabulary rewrite (#303) gets an empty reply, so no
+    extra query is searched, and is kept in ``rewrites``, not ``calls``; ``rewrites=True``
+    sends it to ``reply`` like any other call."""
+
+    def __init__(
+        self, reply: Callable[[list[dict[str, str]]], str], *, rewrites: bool = False
+    ) -> None:
         self.reply = reply
+        self.script_rewrites = rewrites
         self.calls: list[list[dict[str, str]]] = []
+        self.rewrites: list[list[dict[str, str]]] = []
         self.last: ChatResult | None = None
 
     def provider_for(self, role: str, allowed: list[str] | None, override: Any = None) -> object:
@@ -64,6 +73,9 @@ class FakeGateway:
     def chat(
         self, role: str, messages: list[dict[str, str]], allowed: list[str] | None, **_: Any
     ) -> ChatResult:
+        if messages[0]["content"] == rewrite_v1.SYSTEM and not self.script_rewrites:
+            self.rewrites.append(messages)
+            return ChatResult("", "ollama", "qwen2.5:7b", 7, "stop", {})
         self.calls.append(messages)
         self.last = ChatResult(self.reply(messages), "ollama", "qwen2.5:7b", 7, "stop", {})
         return self.last
@@ -324,7 +336,7 @@ def test_the_baselines_reach_retrieve(
 
 def test_the_default_pipeline_is_b2() -> None:
     assert ev.BASELINES["B2"] == DEFAULT_PIPELINE == PipelineConfig("hybrid", True)
-    assert DEFAULT_PIPELINE.label == "hybrid+rerank"
+    assert DEFAULT_PIPELINE.label == "hybrid+rerank+rewrite"  # #303, plan 0089
 
 
 def test_a_b0_question_is_scored_from_its_prose() -> None:
@@ -434,7 +446,11 @@ def test_the_run_file_records_its_configuration(tmp_path: Path) -> None:
     }
     config = run["config"]
     assert config["baseline"] == "B2" and config["verifier_version"]
-    assert config["prompts"] == {"answer": "answer-v1", "support": "support-v1"}
+    assert config["prompts"] == {
+        "answer": "answer-v1",
+        "support": "support-v1",
+        "rewrite": "rewrite-v1",
+    }
     assert config["models"]["generation"]["model"] == "qwen2.5:7b"
     assert config["models"]["generation"]["temperature"] == 0.0
     assert set(config["models"]) == {"generation", "embedding", "support", "judge", "reranker"}
