@@ -1,0 +1,1 @@
+Follow the repository rules in [`AGENTS.md`](../AGENTS.md) at the repo root. The current task list, with exact commands and acceptance criteria, is in [`docs/engineering/session-handoff.md`](../docs/engineering/session-handoff.md). Work on one task card at a time, branch off `staging`, and open the PR to `staging`.
