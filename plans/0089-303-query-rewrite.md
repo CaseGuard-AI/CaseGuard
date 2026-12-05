@@ -1,4 +1,4 @@
-> **Status:** Done (dev-verified; held-out recheck pending) · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** –
+> **Status:** Done (dev-verified; held-out recheck pending) · **Issue:** [#303](https://github.com/CaseGuard-AI/CaseGuard/issues/303) · **PR:** [#325](https://github.com/CaseGuard-AI/CaseGuard/pull/325)
 
 # #303: rewrite plain-language questions into statute vocabulary before retrieval
 
