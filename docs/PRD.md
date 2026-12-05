@@ -369,6 +369,7 @@ These resolve TBD-25 and TBD-19 provisionally. They are tuned on the development
 | Chunking | Statutes by **section**, with long sections split by sub-section. Judgments by paragraph windows of about 400–600 tokens. Chunks never cross a section boundary. |
 | Fusion | RRF, `k = 60` |
 | Cut-offs | 50 candidates per retriever → 20 after fusion, plus the sparse top 20 that fusion left out (#308) → rerank → 5–8 to generation |
+| Query rewrite | An LLM rewrite of the (English) question into statute vocabulary (`rewrite-v1`, no section numbers) adds one dense list and one sparse list to the fusion. The floors and the reranker keep the original question. On by default (#303). |
 
 Every chunk carries provenance (source, URL, section ID, document ID, `headnote_only`, `third_party`).
 
