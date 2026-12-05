@@ -57,7 +57,7 @@ Held-out stays unread. Everything here is measured on dev.
 
 - No row went from ok to miss. dev-065 and dev-071 went from miss to ok. dev-009 now retrieves its gold section, but the model still doesn't cite it. dev-072 and dev-073 still miss.
 - **ur** (rewrite on only): 0.824 correct (14/17), precision 0.553, gold-in-context 0.875. The misses are dev-072 and dev-073, plus an ERR on dev-026: the generation token budget ran out, which isn't the rewrite. No ur run with the rewrite off was made in this session; the retrieval sweep above shows no ur losses.
-- **roman_ur:** the Colab runtime died before this run. The retrieval sweep above covers it (+dev-067, no losses).
+- **roman_ur** (rewrite on only): 0.824 correct (14/17), precision 0.633, not-supported flagged 0.882, gold-in-context 0.824, p50 32 s. The misses are dev-072 and dev-073, plus **dev-062**: its gold section was retrieved at rank 1 in the sweep, but the model cited nothing. That's a generation-side miss to recheck, because the sweep showed dev-062 roman_ur unchanged by the rewrite. dev-067, the #303 repro row, is now ok.
 - **Latency:** the p50 rises by about 6 s. Merging translate and rewrite into one call is the follow-up if that matters.
 - The held-out recheck (#303 heldout-031, #321 heldout-005) happens in the next measured run.
 

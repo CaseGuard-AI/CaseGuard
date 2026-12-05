@@ -274,6 +274,8 @@ def test_without_a_date_only_the_curated_flag_is_new(ask: Any, engine: Engine) -
         "generation",
         "invalid_markers",
         "temporal",
+        "rewrite_prompt",  # #303: the rewrite is on; the fake's empty one adds no query
+        "rewrite_model",
     }
     lookups = {e["section"]: e for e in trace.models["temporal"]}
     assert lookups["3"]["status"] == "in_force" and lookups["3"]["act"] == "FWA"

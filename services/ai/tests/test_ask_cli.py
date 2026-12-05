@@ -21,6 +21,7 @@ from caseguard_ai.config import get_settings
 from caseguard_ai.gateway.providers import ProviderConfig
 from caseguard_ai.ingest.embedder import HashEmbedder
 from caseguard_ai.research import ask_cli
+from caseguard_ai.research.prompts import rewrite_v1
 from caseguard_ai.retrieval.reranker import OverlapReranker
 from tests.conftest import TOKEN
 from tests.test_answer import RecordingSupport, cites_302, engine, p  # noqa: F401  # fixture
@@ -41,8 +42,11 @@ class ScriptedGateway(ask_cli.RecordingGateway):
         self.posted: list[dict[str, Any]] = []
 
     def _post(self, provider: ProviderConfig, body: dict[str, Any]) -> dict[str, Any]:
-        self.posted.append(body)
-        text = self.reply(body["messages"][-1]["content"])
+        if body["messages"][0]["content"] == rewrite_v1.SYSTEM:  # #303: no extra query
+            text = ""
+        else:
+            self.posted.append(body)
+            text = self.reply(body["messages"][-1]["content"])
         return {
             "choices": [{"message": {"content": text}, "finish_reason": "stop"}],
             "usage": {"completion_tokens": 42},
