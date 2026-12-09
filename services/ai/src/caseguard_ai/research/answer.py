@@ -76,14 +76,15 @@ AS_OF_NOTES = {
         "the current version. Each citation says which."
     ),
     "ur": (
-        "{d} تک کا قانون: اس تاریخ کے بعد کے فیصلے شامل نہیں کیے گئے۔ جن دفعات کی تاریخ "
-        "ریکارڈ ہے ان کا متن اس تاریخ کے مطابق ہے؛ باقی قوانین کا متن موجودہ ہے۔ ہر حوالہ "
+        "{d} کے مطابق قانون: اس تاریخ کے بعد کے فیصلے شامل نہیں کیے گئے۔ جن دفعات کی ترامیم "
+        "کی تاریخ ریکارڈ میں موجود ہے ان کا متن اس تاریخ کے مطابق ہے؛ باقی قوانین کا متن موجودہ "
+        "ہے۔ ہر حوالہ "
         "بتاتا ہے کہ کون سا متن ہے۔"
     ),
     "roman_ur": (
-        "{d} tak ka qanoon: is tareekh ke baad ke faislay shamil nahin kiye gaye. Jin dafaat "
-        "ki tareekh record hai un ka matan is tareekh ke mutabiq hai; baqi qawaneen ka matan "
-        "maujooda version hai. Har hawala batata hai ke kaun sa matan hai."
+        "{d} ke mutabiq qanoon: is tareekh ke baad ke faislay shamil nahin kiye gaye. Jin dafaat "
+        "ki tarmeemon ki tareekh record mein hai un ka matan is tareekh ke mutabiq hai; baqi "
+        "qawaneen ka matan maujooda version hai. Har hawala batata hai ke kaun sa matan hai."
     ),
 }
 
