@@ -610,3 +610,9 @@ The two ran one after the other, because both change `answer.py` and `hybrid.py`
 - **Lessons.**
   - The DB tests are skipped locally without `AI_TEST_DATABASE_URL`. The first CI run failed in about 50 of them, because their fake gateways scripted only the answer call. The fakes now give the rewrite an empty reply (`gateway.rewrites`).
   - PowerShell 5.1 `Get-Content | Set-Content -Encoding utf8` garbled a plan file's `·`/`–`. Edit files with an editor tool or Python with an explicit `encoding="utf-8"`.
+
+### Native review of Urdu/Roman-Urdu evaluation questions (#313, PR #333, plan 0092) (2026-12-10)
+- **Dev review.** Applied the supplied native-reviewed phrasings to all 17 dev rows with Urdu and Roman-Urdu, including reviewer corrections, and set `needs_native_review` to `false`.
+- **Held-out review.** Recorded verdicts for all eight held-out rows on #313. The native reviewer confirmed them, including the precision improvement suggested for heldout-010. The frozen `heldout.jsonl` and `FROZEN.sha256` were not changed.
+- **Checker and docs.** The testset checker now accepts cleared review flags on dev rows, requires a status for translated rows, and prevents clearing held-out review flags. Updated the testset README and added coverage for each behavior.
+- **Validation.** `pnpm eval:testset -- check`, focused testset tests (15 passed), Ruff check/format, and all required PR checks passed. The full AI pytest suite was stopped locally at 46% after over seven minutes with no failures reported; CI's AI pytest job passed.
