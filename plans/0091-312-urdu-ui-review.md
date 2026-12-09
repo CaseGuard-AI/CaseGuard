@@ -1,4 +1,4 @@
-> **Status:** In progress · **Issue:** #312 · **PR:** –
+> **Status:** In progress · **Issue:** #312 · **PR:** #332
 
 # #312: apply reviewed Urdu UI copy
 
