@@ -27,5 +27,5 @@ remain unchanged; the eight held-out review verdicts belong in the issue discuss
   no failures had been reported before it was stopped. The focused test module passed.
 - All 17 translated dev rows have `needs_native_review: false`.
 - No changes to `heldout.jsonl` or `FROZEN.sha256`.
-- Posted preliminary AI-assisted held-out verdicts on #313; they are explicitly not native-speaker
-  sign-off. The native reviewer still needs to confirm them before completing #313.
+- Posted the held-out verdicts on #313. The user confirmed that the native reviewer approved all
+  eight verdicts, including the suggested precision improvement for heldout-010.
