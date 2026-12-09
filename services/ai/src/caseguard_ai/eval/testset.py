@@ -135,8 +135,13 @@ def validate_row(split: str, row: dict[str, Any]) -> list[str]:
             errs.append(f"{rid}: an unanswerable question lists its absent_terms")
     if ("urdu" in row) != ("roman_urdu" in row):
         errs.append(f"{rid}: give both urdu and roman_urdu, or neither")
-    if "urdu" in row and row.get("needs_native_review") is not True:
-        errs.append(f"{rid}: machine-written Urdu stays needs_native_review until reviewed (#105)")
+    if "urdu" in row:
+        if "needs_native_review" not in row:
+            errs.append(f"{rid}: Urdu phrasings require needs_native_review status")
+        elif split == "heldout" and row["needs_native_review"] is not True:
+            errs.append(
+                f"{rid}: held-out Urdu review status is recorded on issue #313; keep frozen"
+            )
     return errs
 
 
