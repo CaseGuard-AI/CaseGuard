@@ -91,13 +91,33 @@ def test_an_unanswerable_question_needs_absent_terms_and_no_gold(copy: Path) -> 
     assert any("absent_terms" in e for e in errors)
 
 
-def test_urdu_stays_flagged_for_native_review(copy: Path) -> None:
-    def unflag(rows: list[dict[str, Any]]) -> None:
+def test_reviewed_dev_urdu_can_clear_native_review_flag(copy: Path) -> None:
+    def mark_reviewed(rows: list[dict[str, Any]]) -> None:
         row = next(r for r in rows if "urdu" in r)
         row["needs_native_review"] = False
 
-    rewrite(copy, "dev", unflag)
-    assert any("needs_native_review" in e for e in ts.check(ts.load(copy), copy).errors)
+    rewrite(copy, "dev", mark_reviewed)
+    assert not any("needs_native_review" in e for e in ts.check(ts.load(copy), copy).errors)
+
+
+def test_dev_urdu_requires_review_status(copy: Path) -> None:
+    def remove_status(rows: list[dict[str, Any]]) -> None:
+        row = next(r for r in rows if "urdu" in r)
+        del row["needs_native_review"]
+
+    rewrite(copy, "dev", remove_status)
+    assert any(
+        "require needs_native_review status" in e for e in ts.check(ts.load(copy), copy).errors
+    )
+
+
+def test_heldout_urdu_review_flag_stays_set(copy: Path) -> None:
+    def clear_status(rows: list[dict[str, Any]]) -> None:
+        row = next(r for r in rows if "urdu" in r)
+        row["needs_native_review"] = False
+
+    rewrite(copy, "heldout", clear_status)
+    assert any("held-out Urdu review status" in e for e in ts.check(ts.load(copy), copy).errors)
 
 
 def test_the_frozen_held_out_set_cannot_change(copy: Path) -> None:

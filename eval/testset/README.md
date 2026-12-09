@@ -21,14 +21,14 @@ To run the baselines over these questions, see [../README.md](../README.md) (`pn
 | `gold` | `[{act, section, heading}]`, for example `{"act": "PPC", "section": "302", "heading": "Punishment of qatl-i-amd"}`. Act codes: `PPC`, `CrPC`, `CPC`, `CA` (Contract Act), `SRA` (Specific Relief Act), `LA` (Limitation Act), `QSO`, `FRDLA`, `PTLA` |
 | `reference_answer` | A quote of the section's text, without footnote markers |
 | `as_of` | The date for an as-of question, else `null` |
-| `urdu`, `roman_urdu` | Other phrasings of the question. Always set with `needs_native_review: true` until a native speaker checks them (#105) |
+| `urdu`, `roman_urdu` | Other phrasings of the question. Set `needs_native_review: true` until a native speaker checks them, then set it to `false` for dev rows. Held-out verdicts go in the review issue; never edit the frozen held-out file. |
 | `absent_terms` | Unanswerable rows only: phrases that occur nowhere in the corpus |
 
 The ground truth is mechanical (PRD §11), so no expert has to mark it. An answer is correct when it cites the gold section, and "not supported" is correct for an unanswerable question. `check --corpus` confirms each gold section by its number and heading in the act's text, then confirms the reference answer is there. It doesn't rely on the chunker's `section_id`.
 
 ## Not done yet
 - **As-of questions:** PRD §11 asks for at least 8. They need the curated section versions (§10, M2), which don't exist yet, so `check` reports the gap rather than failing. Add them to `dev.jsonl` when the versions land. The held-out set is frozen before that, so it won't get any.
-- **Urdu:** 15 rows have machine-written Urdu and Roman-Urdu. They wait for the native-speaker review (#105).
+- **Urdu:** Dev phrasings use `needs_native_review` to track pending native-speaker review. Held-out rows remain frozen; record their review verdicts on the related issue instead of editing the file.
 
 ## Corpus check
 `check --corpus` warns when no chunk carries a gold row's `section_id`: retrieval cites by it, so such a section can't be cited by number. Since #263 (corpus `eval-frozen-2`) there are no such warnings. Any that come back are a chunker regression.
