@@ -185,7 +185,8 @@ describe("AppShell with a signed-in user", () => {
     act(() => signIn(ayesha));
     expect(screen.getAllByText("Ayesha Khan").length).toBeGreaterThan(0);
     expect(screen.getAllByText("AK").length).toBeGreaterThan(0);
-    expect(screen.getByText(ur.Nav.roles.admin)).toBeTruthy();
+    const role = screen.getAllByText(ur.Nav.roles.admin).find((el) => el.tagName === "P");
+    expect(role).toBeTruthy();
   });
 
   it("links the admin console and evaluation for an Admin only (FR-EVAL-3)", () => {
