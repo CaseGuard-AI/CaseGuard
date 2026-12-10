@@ -25,8 +25,8 @@
 1,Linter.form.textPlaceholder,Paste the document's text here.,دستاویز کا متن یہاں چسپاں کریں۔,,
 1,Linter.form.tooLong,The text is longer than {max} characters.,متن {max} حروف سے زیادہ ہے۔,,keep {max} as is
 1,Linter.form.typeLabel,Document type,دستاویز کی قسم,,
-1,Linter.form.types.bail_application,Bail application (s.497 / s.498 CrPC),درخواستِ ضمانت (دفعہ 497 / 498 ض ف),,
-1,Linter.form.types.plaint,Plaint (Order VII CPC),عرضیِ دعویٰ (آرڈر VII ض د),,
+1,Linter.form.types.bail_application,Bail application (s.497 / s.498 CrPC),درخواستِ ضمانت (دفعہ 497 / 498 ض ف),درخواستِ ضمانت (دفعہ 497 / 498 مجموعہ ضابطہ فوجداری),"[pre-review, native speaker to confirm] abbreviation 'ض ف' unclear; spelled out"
+1,Linter.form.types.plaint,Plaint (Order VII CPC),عرضیِ دعویٰ (آرڈر VII ض د),عرضیِ دعویٰ (حکم VII مجموعہ ضابطہ دیوانی),"[pre-review, native speaker to confirm] UNSURE: 'حکم' vs 'آرڈر' for CPC Order; please verify with a Pakistani lawyer"
 1,Linter.past.cancel,Cancel,منسوخ کریں,,
 1,Linter.past.delete,Delete,حذف کریں,,
 1,Linter.past.deleteBody,The report and its copy of the text are deleted. This can't be undone.,رپورٹ اور اس میں محفوظ متن حذف ہو جائیں گے۔ یہ عمل واپس نہیں ہو سکتا۔,,
@@ -43,12 +43,12 @@
 1,Linter.report.missing,That report isn't available. It may have been deleted.,یہ رپورٹ دستیاب نہیں۔ شاید حذف ہو چکی ہے۔,,
 1,Linter.result.clean,No problems found.,کوئی مسئلہ نہیں ملا۔,,
 1,Linter.result.englishNote,"Findings are worded in English, as the rule sets are.",نتائج انگریزی میں ہیں، کیونکہ ضوابط انگریزی میں ہیں۔,,
-1,Linter.result.errors,"{count, plural, one {# error} other {# errors}}",{count} غلطیاں,,keep {count} as is
+1,Linter.result.errors,"{count, plural, one {# error} other {# errors}}",{count} غلطیاں,"{count, plural, one {# غلطی} other {# غلطیاں}}",keep {count} as is; restores the English plural so 1 is not '1 غلطیاں'
 1,Linter.result.highlighted,Highlighted in the text,متن میں نمایاں,,
 1,Linter.result.inCase,Saved to {title},{title} میں محفوظ,,keep {title} as is
-1,Linter.result.infos,"{count, plural, one {# note} other {# notes}}",{count} نوٹ,,keep {count} as is
-1,Linter.result.kinds.missing_particular,Missing particulars,غائب تفصیلات,,
-1,Linter.result.kinds.missing_section,Missing sections,غائب حصے,,
+1,Linter.result.infos,"{count, plural, one {# note} other {# notes}}",{count} نوٹ,"{count, plural, one {# نوٹ} other {# نوٹ}}",keep {count} as is; restores plural structure
+1,Linter.result.kinds.missing_particular,Missing particulars,غائب تفصیلات,مفقود تفصیلات,"[pre-review, native speaker to confirm] غائب is colloquial for a legal tool"
+1,Linter.result.kinds.missing_section,Missing sections,غائب حصے,مفقود حصے,"[pre-review, native speaker to confirm] as above"
 1,Linter.result.kinds.structure,Structure,ترتیب,,
 1,Linter.result.newLint,Lint another document,کوئی اور دستاویز جانچیں,,
 1,Linter.result.noSource,No rule source identified,قاعدے کا کوئی ماخذ شناخت نہیں ہوا,,
@@ -65,19 +65,19 @@
 1,Linter.result.textTitle,Document text,دستاویز کا متن,,
 1,Linter.result.title,Findings,نتائج,,
 1,Linter.result.unchanged,Shown exactly as linted. The linter never changes the text.,متن بالکل ویسا ہی دکھایا گیا ہے جیسا جانچا گیا۔ جانچ متن میں کبھی تبدیلی نہیں کرتی۔,,
-1,Linter.result.warnings,"{count, plural, one {# warning} other {# warnings}}",{count} انتباہات,,keep {count} as is
+1,Linter.result.warnings,"{count, plural, one {# warning} other {# warnings}}",{count} انتباہات,"{count, plural, one {# انتباہ} other {# انتباہات}}",keep {count} as is; restores plural
 1,Linter.result.wholeDocument,Concerns the whole document,پوری دستاویز سے متعلق,,
 1,Research.analysis,CaseGuard analysis,کیس گارڈ تجزیہ,,
 1,Research.asking,Researching and verifying citations…,تحقیق اور حوالوں کی تصدیق جاری ہے…,,
 1,Research.asOfNote,Law as of a past date,گزشتہ تاریخ کا قانون,,
-1,Research.errors.aiDisabled,AI research is turned off for your account. Ask your administrator to enable it.,آپ کے اکاؤنٹ کے لیے اے آئی تحقیق بند ہے۔ اسے فعال کرنے کے لیے اپنے ایڈمنسٹریٹر سے رابطہ کریں۔,,
+1,Research.errors.aiDisabled,AI research is turned off for your account. Ask your administrator to enable it.,آپ کے اکاؤنٹ کے لیے اے آئی تحقیق بند ہے۔ اسے فعال کرنے کے لیے اپنے ایڈمنسٹریٹر سے رابطہ کریں۔,آپ کے اکاؤنٹ کے لیے AI تحقیق بند ہے۔ اسے فعال کرنے کے لیے اپنے منتظم سے رابطہ کریں۔,"terminology: منتظم for admin, AI in Latin letters"
 1,Research.errors.generic,Something went wrong. Try again.,کچھ غلط ہو گیا۔ دوبارہ کوشش کریں۔,,
 1,Research.errors.network,Can't reach the server. Check your connection and try again.,سرور سے رابطہ نہیں ہو سکا۔ اپنا کنکشن دیکھ کر دوبارہ کوشش کریں۔,,
 1,Research.errors.tooMany,Too many questions. Wait a few minutes and try again.,بہت زیادہ سوالات۔ چند منٹ انتظار کر کے دوبارہ کوشش کریں۔,,
 1,Research.errors.unavailable,The research service is unavailable right now. Try again shortly.,تحقیقی سروس اس وقت دستیاب نہیں ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔,,
 1,Research.history.empty,No conversations yet. Your questions will appear here.,ابھی کوئی گفتگو نہیں۔ آپ کے سوالات یہاں نظر آئیں گے۔,,
-1,Research.history.error,Your conversations can't be loaded right now.,آپ کی گفتگوئیں اس وقت لوڈ نہیں ہو سکیں۔,,
-1,Research.history.loading,Loading your conversations…,آپ کی گفتگوئیں لوڈ ہو رہی ہیں…,,
+1,Research.history.error,Your conversations can't be loaded right now.,آپ کی گفتگوئیں اس وقت لوڈ نہیں ہو سکیں۔,آپ کی گفتگو اس وقت لوڈ نہیں ہو سکی۔,"[pre-review, native speaker to confirm] گفتگو has no plural"
+1,Research.history.loading,Loading your conversations…,آپ کی گفتگوئیں لوڈ ہو رہی ہیں…,آپ کی گفتگو لوڈ ہو رہی ہے…,"[pre-review, native speaker to confirm] as above"
 1,Research.history.loadMore,Load more,مزید دکھائیں,,
 1,Research.history.newQuestion,New question,نیا سوال,,
 1,Research.history.open,History,تاریخچہ,,
@@ -112,16 +112,16 @@
 1,Research.submit,Research,تحقیق کریں,,
 1,Research.unanswerable,The sources don't support an answer to this question.,ماخذ اس سوال کے جواب کی تائید نہیں کرتے۔,,
 1,Research.you,You,آپ,,
-1,services/ai:research/answer.py:AS_OF_NOTES.roman_ur,"(same as above, in Roman Urdu)",{d} tak ka qanoon: is tareekh ke baad ke faislay shamil nahin kiye gaye. Jin dafaat ki tareekh record hai un ka matan is tareekh ke mutabiq hai; baqi qawaneen ka matan maujooda version hai. Har hawala batata hai ke kaun sa matan hai.,,AI service string (shown above an as-of answer); keep {d} as is
-1,services/ai:research/answer.py:AS_OF_NOTES.ur,Law as of {d}: judgments decided after this date were left out. Statute sections with a recorded history are quoted as they stood on that date; other statute text is the current version. Each citation says which.,{d} تک کا قانون: اس تاریخ کے بعد کے فیصلے شامل نہیں کیے گئے۔ جن دفعات کی تاریخ ریکارڈ ہے ان کا متن اس تاریخ کے مطابق ہے؛ باقی قوانین کا متن موجودہ ہے۔ ہر حوالہ بتاتا ہے کہ کون سا متن ہے۔,,AI service string (shown above an as-of answer); keep {d} as is
+1,services/ai:research/answer.py:AS_OF_NOTES.roman_ur,"(same as above, in Roman Urdu)",{d} tak ka qanoon: is tareekh ke baad ke faislay shamil nahin kiye gaye. Jin dafaat ki tareekh record hai un ka matan is tareekh ke mutabiq hai; baqi qawaneen ka matan maujooda version hai. Har hawala batata hai ke kaun sa matan hai.,{d} ke mutabiq qanoon: is tareekh ke baad ke faislay shamil nahin kiye gaye. Jin dafaat ki tarmeemon ki tareekh record mein hai un ka matan is tareekh ke mutabiq hai; baqi qawaneen ka matan maujooda version hai. Har hawala batata hai ke kaun sa matan hai.,AI service string; keep {d} as is. Same 'tak' fix as the Urdu note
+1,services/ai:research/answer.py:AS_OF_NOTES.ur,Law as of {d}: judgments decided after this date were left out. Statute sections with a recorded history are quoted as they stood on that date; other statute text is the current version. Each citation says which.,{d} تک کا قانون: اس تاریخ کے بعد کے فیصلے شامل نہیں کیے گئے۔ جن دفعات کی تاریخ ریکارڈ ہے ان کا متن اس تاریخ کے مطابق ہے؛ باقی قوانین کا متن موجودہ ہے۔ ہر حوالہ بتاتا ہے کہ کون سا متن ہے۔,{d} کے مطابق قانون: اس تاریخ کے بعد کے فیصلے شامل نہیں کیے گئے۔ جن دفعات کی ترامیم کی تاریخ ریکارڈ میں موجود ہے ان کا متن اس تاریخ کے مطابق ہے؛ باقی قوانین کا متن موجودہ ہے۔ ہر حوالہ بتاتا ہے کہ کون سا متن ہے۔,AI service string; keep {d} as is. Fix by hand in AS_OF_NOTES. 'تک' (up to) changed to 'کے مطابق' (as of)
 1,Trust.chip,Citation {n}: {status},حوالہ {n}: {status},,"keep {n}, {status} as is"
 1,Trust.flags.amended_since,Amended since,بعد میں ترمیم شدہ,,
 1,Trust.flags.conflict,Conflicting authority,متضاد نظیر,,
 1,Trust.flags.headnote_only,Head-note only,صرف ہیڈ نوٹ,,
-1,Trust.flags.overruled,Overruled,منسوخ شدہ نظیر,,
+1,Trust.flags.overruled,Overruled,منسوخ شدہ نظیر,کالعدم قرار دی گئی نظیر,"[pre-review, native speaker to confirm] منسوخ = repealed (already used for the repealed flag); کالعدم matches the OVERRULES edge label"
 1,Trust.flags.repealed,Repealed,منسوخ شدہ قانون,,
 1,Trust.flags.stale,Stale,پرانی تصدیق,,
-1,Trust.flags.superseded_version,Superseded version,پرانا نسخہ,,
+1,Trust.flags.superseded_version,Superseded version,پرانا نسخہ,متروک نسخہ,"[pre-review, native speaker to confirm] alt: بدلا ہوا نسخہ"
 1,Trust.flags.third_party_source,Third-party source,فریقِ ثالث کا ماخذ,,
 1,Trust.lastVerified,Last verified {date},آخری تصدیق {date},,keep {date} as is
 1,Trust.needs_review,Needs review,جائزہ درکار,,
@@ -130,15 +130,15 @@
 1,Trust.temporal.notCurated,Current text only; historical versions not recorded,صرف موجودہ متن؛ پرانے نسخے ریکارڈ نہیں,,
 1,Trust.temporal.notInForce,Not in force on {date}; the current text is shown,{date} کو نافذ نہیں تھی؛ موجودہ متن دکھایا گیا ہے,,keep {date} as is
 1,Trust.temporal.notInForceToday,Not in force today; the current text is shown,آج نافذ نہیں؛ موجودہ متن دکھایا گیا ہے,,
-1,Trust.temporal.versionAsOf,Version as of {date},{date} کا متن,,keep {date} as is
+1,Trust.temporal.versionAsOf,Version as of {date},{date} کا متن,{date} کے مطابق نسخہ,keep {date} as is; keeps the 'as of' meaning
 1,Trust.unverified,Unverified,غیر تصدیق شدہ,,
 1,Trust.verified,Verified,تصدیق شدہ,,
-2,Cases.dashboard.archive,Archive,محفوظ شدہ میں ڈالیں,,
+2,Cases.dashboard.archive,Archive,محفوظ شدہ میں ڈالیں,آرکائیو کریں,terminology: 'محفوظ شدہ' also means 'saved'; use آرکائیو everywhere
 2,Cases.dashboard.archiveBody,"It leaves your active cases. Nothing is deleted, and you can unarchive it at any time.",یہ آپ کے فعال مقدمات سے ہٹ جائے گا۔ کچھ حذف نہیں ہوگا، اور آپ اسے کسی بھی وقت دوبارہ فعال کر سکتے ہیں۔,,
-2,Cases.dashboard.archiveConfirm,Archive case,مقدمہ محفوظ شدہ میں ڈالیں,,
-2,Cases.dashboard.archivedBanner,"This case is archived. Its research is kept, but no new research can be saved to it.",یہ مقدمہ محفوظ شدہ ہے۔ اس کی تحقیق برقرار ہے، لیکن اس میں نئی تحقیق محفوظ نہیں کی جا سکتی۔,,
+2,Cases.dashboard.archiveConfirm,Archive case,مقدمہ محفوظ شدہ میں ڈالیں,مقدمہ آرکائیو کریں,terminology
+2,Cases.dashboard.archivedBanner,"This case is archived. Its research is kept, but no new research can be saved to it.",یہ مقدمہ محفوظ شدہ ہے۔ اس کی تحقیق برقرار ہے، لیکن اس میں نئی تحقیق محفوظ نہیں کی جا سکتی۔,یہ مقدمہ آرکائیو شدہ ہے۔ اس کی تحقیق برقرار ہے، لیکن اس میں نئی تحقیق محفوظ نہیں کی جا سکتی۔,terminology
 2,Cases.dashboard.archiveError,The case wasn't changed. Try again.,مقدمے میں تبدیلی نہیں ہوئی۔ دوبارہ کوشش کریں۔,,
-2,Cases.dashboard.archiveTitle,Archive this case?,یہ مقدمہ محفوظ شدہ میں ڈالیں؟,,
+2,Cases.dashboard.archiveTitle,Archive this case?,یہ مقدمہ محفوظ شدہ میں ڈالیں؟,یہ مقدمہ آرکائیو کریں؟,terminology
 2,Cases.dashboard.ask,Ask in this case,اس مقدمے میں سوال کریں,,
 2,Cases.dashboard.back,Back to cases,مقدمات پر واپس جائیں,,
 2,Cases.dashboard.cancel,Cancel,منسوخ کریں,,
@@ -153,7 +153,7 @@
 2,Cases.dashboard.precedents.action,Search precedents for this case,اس مقدمے کے لیے نظائر تلاش کریں,,
 2,Cases.dashboard.precedents.body,"Find judgments that bear on this case and see how they cite, follow or overrule each other.",اس مقدمے سے متعلق فیصلے تلاش کریں اور دیکھیں کہ وہ ایک دوسرے کا حوالہ، پیروی یا تنسیخ کیسے کرتے ہیں۔,,
 2,Cases.dashboard.precedents.title,Precedents,نظائر,,
-2,Cases.dashboard.research.body,Conversations saved to this case.,اس مقدمے میں محفوظ کی گئی گفتگوئیں۔,,
+2,Cases.dashboard.research.body,Conversations saved to this case.,اس مقدمے میں محفوظ کی گئی گفتگوئیں۔,اس مقدمے میں محفوظ کی گئی گفتگو۔,"[pre-review, native speaker to confirm] گفتگو has no plural"
 2,Cases.dashboard.research.empty,No research saved to this case yet.,اس مقدمے میں ابھی کوئی تحقیق محفوظ نہیں۔,,
 2,Cases.dashboard.research.error,The research for this case can't be loaded right now.,اس وقت اس مقدمے کی تحقیق لوڈ نہیں ہو سکتی۔,,
 2,Cases.dashboard.research.loading,Loading research…,تحقیق لوڈ ہو رہی ہے…,,
@@ -161,7 +161,7 @@
 2,Cases.dashboard.research.retry,Try again,دوبارہ کوشش کریں,,
 2,Cases.dashboard.research.title,Research,تحقیق,,
 2,Cases.dashboard.retry,Try again,دوبارہ کوشش کریں,,
-2,Cases.dashboard.unarchive,Unarchive,فعال کریں,,
+2,Cases.dashboard.unarchive,Unarchive,فعال کریں,آرکائیو سے نکالیں,'فعال کریں' reads as 'enable'
 2,Cases.dashboard.updated,Updated {time},{time} اپ ڈیٹ ہوا,,keep {time} as is
 2,Cases.fields.assignedLawyer,Assigned lawyer,مقررہ وکیل,,
 2,Cases.fields.caseNumber,Case number,مقدمہ نمبر,,
@@ -178,7 +178,7 @@
 2,Cases.form.addLaw,Add law,قانون شامل کریں,,
 2,Cases.form.addParty,Add party,فریق شامل کریں,,
 2,Cases.form.cancel,Cancel,منسوخ کریں,,
-2,Cases.form.caseTypeHint,"What the court calls the matter, such as Cr. Bail.",عدالت معاملے کو جو نام دیتی ہے، جیسے ضمانت فوجداری۔,,
+2,Cases.form.caseTypeHint,"What the court calls the matter, such as Cr. Bail.",عدالت معاملے کو جو نام دیتی ہے، جیسے ضمانت فوجداری۔,عدالت معاملے کو جو نام دیتی ہے، جیسے فوجداری ضمانت۔,"[pre-review, native speaker to confirm] more natural word order"
 2,Cases.form.court,Court and hearings,عدالت اور سماعتیں,,
 2,Cases.form.courtBody,"Where the case is heard, who hears it and the key dates.",مقدمہ کہاں سنا جا رہا ہے، کون سن رہا ہے اور اہم تاریخیں۔,,
 2,Cases.form.create,Create case,مقدمہ بنائیں,,
@@ -212,7 +212,7 @@
 2,Cases.form.save,Save changes,تبدیلیاں محفوظ کریں,,
 2,Cases.form.statusHint,"The matter's status before the court, such as Reserved for judgment.",عدالت میں معاملے کی حیثیت، جیسے فیصلہ محفوظ۔,,
 2,Cases.list.emptyActive,No cases yet. Create one to keep its research in one place.,ابھی کوئی مقدمہ نہیں۔ ایک مقدمہ بنائیں تاکہ اس کی تحقیق ایک جگہ رہے۔,,
-2,Cases.list.emptyArchived,No archived cases.,کوئی محفوظ شدہ مقدمہ نہیں۔,,
+2,Cases.list.emptyArchived,No archived cases.,کوئی محفوظ شدہ مقدمہ نہیں۔,کوئی آرکائیو شدہ مقدمہ نہیں۔,terminology
 2,Cases.list.error,Your cases can't be loaded right now.,اس وقت آپ کے مقدمات لوڈ نہیں ہو سکتے۔,,
 2,Cases.list.label,Cases,مقدمات,,
 2,Cases.list.loading,Loading cases…,مقدمات لوڈ ہو رہے ہیں…,,
@@ -221,7 +221,7 @@
 2,Cases.list.retry,Try again,دوبارہ کوشش کریں,,
 2,Cases.list.updated,Updated {time},{time} اپ ڈیٹ ہوا,,keep {time} as is
 2,Cases.new,New case,نیا مقدمہ,,
-2,Cases.research.archivedOption,{title} (archived),{title} (محفوظ شدہ),,keep {title} as is
+2,Cases.research.archivedOption,{title} (archived),{title} (محفوظ شدہ),{title} (آرکائیو شدہ),keep {title} as is; terminology
 2,Cases.research.askingIn,Asking in case,مقدمے میں سوال,,
 2,Cases.research.clear,Ask without a case,مقدمے کے بغیر سوال کریں,,
 2,Cases.research.loading,Loading the case…,مقدمہ لوڈ ہو رہا ہے…,,
@@ -230,11 +230,11 @@
 2,Cases.research.openCase,Open case,مقدمہ کھولیں,,
 2,Cases.research.saveError,The conversation wasn't moved. Try again.,گفتگو منتقل نہیں ہوئی۔ دوبارہ کوشش کریں۔,,
 2,Cases.research.saveLabel,Saved to case,مقدمے میں محفوظ,,
-2,Cases.research.unavailable,"That case is archived or can't be found, so new questions won't be saved to it.",وہ مقدمہ محفوظ شدہ ہے یا نہیں ملا، اس لیے نئے سوالات اس میں محفوظ نہیں ہوں گے۔,,
+2,Cases.research.unavailable,"That case is archived or can't be found, so new questions won't be saved to it.",وہ مقدمہ محفوظ شدہ ہے یا نہیں ملا، اس لیے نئے سوالات اس میں محفوظ نہیں ہوں گے۔,وہ مقدمہ آرکائیو شدہ ہے یا نہیں ملا، اس لیے نئے سوالات اس میں محفوظ نہیں ہوں گے۔,terminology
 2,Cases.sides.claimant,Claimant side,مدعی فریق,,
 2,Cases.sides.respondent,Respondent side,مدعا علیہ فریق,,
 2,Cases.tabs.active,Active,فعال,,
-2,Cases.tabs.archived,Archived,محفوظ شدہ,,
+2,Cases.tabs.archived,Archived,محفوظ شدہ,آرکائیو شدہ,terminology
 2,Documents.actions.cancel,Cancel,منسوخ کریں,,
 2,Documents.actions.delete,Delete,حذف کریں,,
 2,Documents.actions.deleteBody,{name} and everything extracted from it will be removed. This can't be undone.,{name} اور اس سے نکالا گیا سب کچھ ہٹا دیا جائے گا۔ یہ واپس نہیں ہو سکتا۔,,keep {name} as is
@@ -305,7 +305,7 @@
 2,Drafting.assist.errors.unavailable,The drafting service is unavailable right now. Try again shortly.,مسودہ سازی کی سروس ابھی دستیاب نہیں۔ تھوڑی دیر بعد کوشش کریں۔,,
 2,Drafting.assist.insert,Insert,شامل کریں,,
 2,Drafting.assist.instruction,Instruction (optional),ہدایت (اختیاری),,
-2,Drafting.assist.instructionPlaceholder,For example: stress that the accused is a first offender,مثلاً: اس بات پر زور دیں کہ ملزم پہلی بار کا مجرم ہے,,
+2,Drafting.assist.instructionPlaceholder,For example: stress that the accused is a first offender,مثلاً: اس بات پر زور دیں کہ ملزم پہلی بار کا مجرم ہے,مثلاً: اس بات پر زور دیں کہ ملزم کا یہ پہلا جرم ہے,current text calls an accused a convict (مجرم)
 2,Drafting.assist.label,AI assist for {heading},{heading} کے لیے AI معاونت,,keep {heading} as is
 2,Drafting.assist.open,Assist,معاونت,,
 2,Drafting.assist.replace,Replace section,حصہ بدل دیں,,
@@ -389,8 +389,8 @@
 2,Precedents.origin.graphDerivedSection,Graph-derived via {edge} {section} from {title},گراف سے ماخوذ: {title} سے {edge} {section} کے ذریعے,,"keep {edge}, {section}, {title} as is"
 2,Precedents.origin.retrieved,Retrieved,براہِ راست ملا,,
 2,Precedents.origin.unknownTitle,another result,کسی اور نتیجے,,
-2,Precedents.relationships.confidence,Confidence,اعتماد,,
-2,Precedents.relationships.description,"Typed links to and from this judgment, with where each one comes from.",اس فیصلے سے اور اس تک کے قسم وار روابط، ہر ایک کے ماخذ کے ساتھ۔,,
+2,Precedents.relationships.confidence,Confidence,اعتماد,اعتماد کی سطح,"[pre-review, native speaker to confirm] clearer as a label"
+2,Precedents.relationships.description,"Typed links to and from this judgment, with where each one comes from.",اس فیصلے سے اور اس تک کے قسم وار روابط، ہر ایک کے ماخذ کے ساتھ۔,اس فیصلے سے اور اس تک کے قسم وار تعلقات، ہر ایک کے ماخذ کے ساتھ۔,terminology: تعلقات as in the title
 2,Precedents.relationships.entityTypes.amendment_act,Amending act,ترمیمی ایکٹ,,
 2,Precedents.relationships.entityTypes.court,Court,عدالت,,
 2,Precedents.relationships.entityTypes.judgment,Judgment,فیصلہ,,
@@ -438,14 +438,14 @@
 2,Precedents.source.back,Back to relationships,تعلقات پر واپس,,
 2,Precedents.source.citation,Citation,حوالہ,,
 2,Precedents.source.court,Court,عدالت,,
-2,Precedents.source.decidedOn,Decided,فیصلہ,,
+2,Precedents.source.decidedOn,Decided,فیصلہ,تاریخِ فیصلہ,matches Research.source.decidedOn
 2,Precedents.source.loading,Loading the source…,ماخذ لوڈ ہو رہا ہے…,,
 2,Precedents.source.official,Open on the official source,سرکاری ماخذ پر کھولیں,,
 2,Precedents.source.unavailable,The source is unavailable right now.,ماخذ اس وقت دستیاب نہیں۔,,
 3,Admin.errors.generic,The change wasn't saved. Try again.,تبدیلی محفوظ نہیں ہوئی۔ دوبارہ کوشش کریں۔,,
 3,Admin.errors.network,Can't reach the server. Check your connection and try again.,سرور سے رابطہ نہیں ہو سکا۔ اپنا کنکشن دیکھ کر دوبارہ کوشش کریں۔,,
-3,Admin.forbidden,Admins only,صرف ایڈمن کے لیے,,
-3,Admin.forbiddenBody,This page is for Admins. Ask an Admin if you need AI access changed.,یہ صفحہ ایڈمن کے لیے ہے۔ اگر آپ کو اے آئی رسائی میں تبدیلی چاہیے تو کسی ایڈمن سے رابطہ کریں۔,,
+3,Admin.forbidden,Admins only,صرف ایڈمن کے لیے,صرف منتظم کے لیے,terminology
+3,Admin.forbiddenBody,This page is for Admins. Ask an Admin if you need AI access changed.,یہ صفحہ ایڈمن کے لیے ہے۔ اگر آپ کو اے آئی رسائی میں تبدیلی چاہیے تو کسی ایڈمن سے رابطہ کریں۔,یہ صفحہ منتظم کے لیے ہے۔ اگر آپ کو AI رسائی میں تبدیلی چاہیے تو کسی منتظم سے رابطہ کریں۔,terminology
 3,Admin.loadError,Couldn't load this list.,یہ فہرست لوڈ نہیں ہو سکی۔,,
 3,Admin.loading,Loading…,لوڈ ہو رہا ہے…,,
 3,Admin.providers.cancel,Cancel,منسوخ کریں,,
@@ -454,7 +454,7 @@
 3,Admin.providers.confirm,Turn on,آن کریں,,
 3,Admin.providers.confirmBody,"{name} is a cloud provider. Once it's on, questions and case data may be sent to {name}.",{name} ایک کلاؤڈ فراہم کنندہ ہے۔ آن ہونے کے بعد سوالات اور مقدمے کا ڈیٹا {name} کو بھیجا جا سکتا ہے۔,,keep {name} as is
 3,Admin.providers.confirmTitle,Turn on {name}?,{name} آن کریں؟,,keep {name} as is
-3,Admin.providers.empty,This deployment has no model providers configured.,اس تنصیب میں کوئی ماڈل فراہم کنندہ ترتیب نہیں دیا گیا۔,,
+3,Admin.providers.empty,This deployment has no model providers configured.,اس تنصیب میں کوئی ماڈل فراہم کنندہ ترتیب نہیں دیا گیا۔,اس ڈیپلائمنٹ میں کوئی ماڈل فراہم کنندہ ترتیب نہیں دیا گیا۔,terminology
 3,Admin.providers.enabledFor,{name} enabled,{name} فعال,,keep {name} as is
 3,Admin.providers.intro,"Questions and case data go only to the providers turned on here, or to a key the user supplied.",سوالات اور مقدمے کا ڈیٹا صرف یہاں آن کیے گئے فراہم کنندگان کو، یا صارف کی اپنی کلید کو بھیجا جاتا ہے۔,,
 3,Admin.providers.local,Local,مقامی,,
@@ -463,10 +463,10 @@
 3,Admin.retry,Try again,دوبارہ کوشش کریں,,
 3,Admin.tabs.providers,Model providers,ماڈل فراہم کنندگان,,
 3,Admin.tabs.users,Users,صارفین,,
-3,Admin.users.aiAccess,AI access,اے آئی رسائی,,
-3,Admin.users.aiFor,AI access for {name},{name} کے لیے اے آئی رسائی,,keep {name} as is
+3,Admin.users.aiAccess,AI access,اے آئی رسائی,AI رسائی,terminology
+3,Admin.users.aiFor,AI access for {name},{name} کے لیے اے آئی رسائی,{name} کے لیے AI رسائی,keep {name} as is; terminology
 3,Admin.users.empty,No users yet.,ابھی کوئی صارف نہیں۔,,
-3,Admin.users.intro,"Turn AI research on or off for each user. With AI off, their questions are refused.",ہر صارف کے لیے اے آئی تحقیق آن یا آف کریں۔ اے آئی آف ہونے پر ان کے سوالات قبول نہیں کیے جاتے۔,,
+3,Admin.users.intro,"Turn AI research on or off for each user. With AI off, their questions are refused.",ہر صارف کے لیے اے آئی تحقیق آن یا آف کریں۔ اے آئی آف ہونے پر ان کے سوالات قبول نہیں کیے جاتے۔,ہر صارف کے لیے AI تحقیق آن یا آف کریں۔ AI آف ہونے پر ان کے سوالات قبول نہیں کیے جاتے۔,terminology
 3,Admin.users.joined,Joined {date},شمولیت {date},,keep {date} as is
 3,Admin.users.language,Language: {locale},زبان: {locale},,keep {locale} as is
 3,Admin.users.loadMore,Load more,مزید دکھائیں,,
@@ -543,7 +543,7 @@
 3,Dashboard.research.title,Recent research,حالیہ تحقیق,,
 3,Dashboard.retry,Try again,دوبارہ کوشش کریں,,
 3,Nav.account,My account,میرا اکاؤنٹ,,
-3,Nav.admin,Admin,ایڈمن,,
+3,Nav.admin,Admin,ایڈمن,منتظم,terminology (Nav.roles.admin already says منتظم)
 3,Nav.breadcrumb,Breadcrumb,راستہ,,
 3,Nav.cases,Cases,مقدمات,,
 3,Nav.closeMenu,Close menu,فہرست بند کریں,,
@@ -551,7 +551,7 @@
 3,Nav.dashboard,Dashboard,ڈیش بورڈ,,
 3,Nav.documents,Documents,دستاویزات,,
 3,Nav.drafting,Drafting Studio,مسودہ نویسی,,
-3,Nav.evaluation,Evaluation,تشخیص,,
+3,Nav.evaluation,Evaluation,تشخیص,کارکردگی کا جائزہ,"[pre-review, native speaker to confirm] تشخیص leans toward 'diagnosis'; alt: جائزہ"
 3,Nav.expand,Expand sidebar,سائیڈ بار پھیلائیں,,
 3,Nav.linter,Procedural Linter,ضابطہ جاتی جانچ,,
 3,Nav.main,Main navigation,مرکزی فہرست,,
@@ -589,8 +589,8 @@
 3,Notifications.subtitle,When your documents finish processing.,جب آپ کی دستاویزات کی پروسیسنگ مکمل ہو۔,,
 3,Notifications.title,Notifications,اطلاعات,,
 3,Notifications.unread,Unread,نہ پڑھی گئی,,
-3,Pages.admin.subtitle,AI access for each user and the model providers this deployment may use.,ہر صارف کی اے آئی رسائی اور وہ ماڈل فراہم کنندگان جنہیں یہ تنصیب استعمال کر سکتی ہے۔,,
-3,Pages.admin.title,Admin console,ایڈمن کنسول,,
+3,Pages.admin.subtitle,AI access for each user and the model providers this deployment may use.,ہر صارف کی اے آئی رسائی اور وہ ماڈل فراہم کنندگان جنہیں یہ تنصیب استعمال کر سکتی ہے۔,ہر صارف کی AI رسائی اور وہ ماڈل فراہم کنندگان جنہیں یہ ڈیپلائمنٹ استعمال کر سکتی ہے۔,"terminology: AI, ڈیپلائمنٹ"
+3,Pages.admin.title,Admin console,ایڈمن کنسول,منتظم کنسول,terminology
 3,Pages.cases.subtitle,"Manage matters, evidence, and legal work in one place.",مقدمات، شواہد اور قانونی کام ایک جگہ سنبھالیں۔,,
 3,Pages.cases.title,Cases,مقدمات,,
 3,Pages.dashboard.subtitle,Pick up where you left off.,وہیں سے کام شروع کریں جہاں چھوڑا تھا۔,,
@@ -600,7 +600,7 @@
 3,Pages.drafting.subtitle,Draft pleadings and documents grounded in verified sources.,تصدیق شدہ ماخذ کی بنیاد پر درخواستیں اور دستاویزات تیار کریں۔,,
 3,Pages.drafting.title,Drafting Studio,مسودہ نویسی,,
 3,Pages.evaluation.subtitle,"Measure retrieval quality, answer grounding, and trust performance.",تلاش کا معیار، جوابات کی بنیاد اور اعتماد کی کارکردگی ناپیں۔,,
-3,Pages.evaluation.title,Evaluation Dashboard,تشخیصی ڈیش بورڈ,,
+3,Pages.evaluation.title,Evaluation Dashboard,تشخیصی ڈیش بورڈ,کارکردگی کا جائزہ ڈیش بورڈ,"[pre-review, native speaker to confirm] as above"
 3,Pages.linter.subtitle,Check legal documents against filing and format requirements.,قانونی دستاویزات کو دائری اور ہیئت کے تقاضوں کے مطابق جانچیں۔,,
 3,Pages.linter.title,Procedural Linter,ضابطہ جاتی جانچ,,
 3,Pages.precedents.subtitle,"Trace how authority has evolved, not just where it was cited.",دیکھیں کہ نظیر وقت کے ساتھ کیسے بدلی، صرف یہ نہیں کہ کہاں حوالہ دیا گیا۔,,
@@ -637,10 +637,10 @@
 3,Settings.models.deploymentDefault,Deployment default,ڈیپلائمنٹ کا ڈیفالٹ,,
 3,Settings.models.empty,No model providers are enabled on this deployment. Questions use its default model.,اس ڈیپلائمنٹ پر کوئی ماڈل فراہم کنندہ فعال نہیں۔ سوالات اس کا ڈیفالٹ ماڈل استعمال کرتے ہیں۔,,
 3,Settings.models.errors.deleteGeneric,The key wasn't deleted. Try again.,کلید حذف نہیں ہوئی۔ دوبارہ کوشش کریں۔,,
-3,Settings.models.errors.keyForbidden,This provider doesn't take a key here. It may have been switched off by an admin.,یہ فراہم کنندہ یہاں کلید قبول نہیں کرتا۔ ہو سکتا ہے کسی ایڈمن نے اسے بند کر دیا ہو۔,,
+3,Settings.models.errors.keyForbidden,This provider doesn't take a key here. It may have been switched off by an admin.,یہ فراہم کنندہ یہاں کلید قبول نہیں کرتا۔ ہو سکتا ہے کسی ایڈمن نے اسے بند کر دیا ہو۔,یہ فراہم کنندہ یہاں کلید قبول نہیں کرتا۔ ہو سکتا ہے کسی منتظم نے اسے بند کر دیا ہو۔,terminology
 3,Settings.models.errors.keyGeneric,The key wasn't saved. Try again.,کلید محفوظ نہیں ہوئی۔ دوبارہ کوشش کریں۔,,
 3,Settings.models.errors.keyInvalid,That key wasn't accepted. Check it and try again.,یہ کلید قبول نہیں ہوئی۔ اسے چیک کر کے دوبارہ کوشش کریں۔,,
-3,Settings.models.errors.keysUnavailable,Saving keys isn't set up on this server yet. Ask your administrator.,اس سرور پر کلیدیں محفوظ کرنے کی سہولت ابھی ترتیب نہیں دی گئی۔ اپنے ایڈمنسٹریٹر سے رابطہ کریں۔,,
+3,Settings.models.errors.keysUnavailable,Saving keys isn't set up on this server yet. Ask your administrator.,اس سرور پر کلیدیں محفوظ کرنے کی سہولت ابھی ترتیب نہیں دی گئی۔ اپنے ایڈمنسٹریٹر سے رابطہ کریں۔,اس سرور پر کلیدیں محفوظ کرنے کی سہولت ابھی ترتیب نہیں دی گئی۔ اپنے منتظم سے رابطہ کریں۔,terminology
 3,Settings.models.errors.keyTooLong,A key has at most {max} characters.,کلید میں زیادہ سے زیادہ {max} حروف ہوتے ہیں۔,,keep {max} as is
 3,Settings.models.errors.keyTooShort,A key has at least {min} characters.,کلید میں کم از کم {min} حروف ہوتے ہیں۔,,keep {min} as is
 3,Settings.models.errors.modelGeneric,The model wasn't saved. Try again.,ماڈل محفوظ نہیں ہوا۔ دوبارہ کوشش کریں۔,,
@@ -661,7 +661,7 @@
 3,Settings.models.title,Models & keys,ماڈلز اور کلیدیں,,
 3,Settings.models.unavailableHint,"This model is no longer offered, so questions use the deployment's model.",یہ ماڈل اب دستیاب نہیں، اس لیے سوالات ڈیپلائمنٹ کا ماڈل استعمال کرتے ہیں۔,,
 3,Settings.models.unlisted,{model} (no longer offered),{model} (اب دستیاب نہیں),,keep {model} as is
-3,Settings.models.updated,Updated {date},تازہ کاری {date},,keep {date} as is
+3,Settings.models.updated,Updated {date},تازہ کاری {date},{date} اپ ڈیٹ ہوا,keep {date} as is; matches 'اپ ڈیٹ ہوا' in Cases
 3,Settings.models.withKeyHint,Questions use this model with your {name} key.,سوالات آپ کی {name} کلید کے ساتھ یہ ماڈل استعمال کرتے ہیں۔,,keep {name} as is
 3,Settings.profile.body,How your name appears in CaseGuard.,CaseGuard میں آپ کا نام کیسے دکھائی دیتا ہے۔,,
 3,Settings.profile.email,Email,ای میل,,
