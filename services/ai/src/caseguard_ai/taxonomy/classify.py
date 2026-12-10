@@ -368,7 +368,9 @@ class Classifier:
         return "body"
 
     def _section_evidence(self, number: str, abbreviation: str, where: str) -> Evidence | None:
-        statute = CODE_STATUTES[abbreviation]
+        statute = CODE_STATUTES.get(abbreviation)
+        if statute is None:
+            return None
         rule = self.taxonomy.section_rule(statute, number)
         if rule is None:
             return None

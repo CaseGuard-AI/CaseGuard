@@ -1,0 +1,12 @@
+{"id": "jcal-001", "query": "pre-arrest bail mala fide arrest exceptional circumstances CrPC 498", "has_expected_judgments": true, "query_role": "positive_criminal_bail", "candidates_annotated": []}
+{"id": "jcal-002", "query": "cancellation of bail misuse of concession CrPC 497(5)", "has_expected_judgments": true, "query_role": "positive_criminal_bail", "candidates_annotated": []}
+{"id": "jcal-003", "query": "benefit of doubt acquittal single circumstance creating reasonable doubt", "has_expected_judgments": true, "query_role": "positive_criminal_evidence", "candidates_annotated": []}
+{"id": "jcal-004", "query": "temporary injunction prima facie case balance of convenience irreparable loss", "has_expected_judgments": true, "query_role": "positive_civil_injunction", "candidates_annotated": []}
+{"id": "jcal-005", "query": "res judicata bar of subsequent civil suit section 11 CPC", "has_expected_judgments": true, "query_role": "positive_civil_procedure", "candidates_annotated": []}
+{"id": "jcal-006", "query": "revisional jurisdiction High Court material irregularity section 115 CPC", "has_expected_judgments": true, "query_role": "positive_civil_revision", "candidates_annotated": []}
+{"id": "jcal-007", "query": "dying declaration corroboration admissibility QSO Article 46", "has_expected_judgments": true, "query_role": "positive_evidence", "candidates_annotated": []}
+{"id": "jcal-008", "query": "suit for specific performance readiness and willingness to deposit balance price", "has_expected_judgments": true, "query_role": "positive_civil_contract", "candidates_annotated": []}
+{"id": "jcal-009", "query": "exact statutory definition of movable property under section 22 Pakistan Penal Code", "has_expected_judgments": false, "query_role": "negative_narrow_statute_definition", "candidates_annotated": []}
+{"id": "jcal-010", "query": "what is the short title and commencement date of the Professions Tax Limitation Act 1941", "has_expected_judgments": false, "query_role": "negative_narrow_statute_definition", "candidates_annotated": []}
+{"id": "jcal-011", "query": "sentencing guidelines under the Australian Criminal Code Act 1995", "has_expected_judgments": false, "query_role": "negative_foreign_law", "candidates_annotated": []}
+{"id": "jcal-012", "query": "patent infringement remedies under US Title 35 section 271", "has_expected_judgments": false, "query_role": "negative_foreign_law", "candidates_annotated": []}

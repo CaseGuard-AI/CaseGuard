@@ -47,10 +47,12 @@ from caseguard_ai.config import DatabaseSettings
 from caseguard_ai.graph.citations import (
     CODES,
     Code,
+    canonical_section_number,
     find_citations,
     find_sections,
     normalise_case_number,
     normalise_citation,
+    normalise_court,
 )
 
 METADATA = "metadata"
@@ -331,14 +333,18 @@ _REMOVE_STALE = text(
     """  # noqa: S608 - a fixed fragment, no input
 )
 
-# Unresolved names nobody points at any more, and judgments that left the corpus.
+# Unresolved names nobody points at any more, and judgments/statutes that left the corpus.
+# Canonical ``statute`` and ``court`` entities populated from corpus.documents are kept.
 _REMOVE_ORPHANS = text(
     """
     DELETE FROM corpus.graph_entities e
-     WHERE (e.key NOT LIKE 'doc:%'
+     WHERE (e.type NOT IN ('statute', 'court')
+            AND e.key NOT LIKE 'doc:%'
             AND NOT EXISTS (SELECT 1 FROM corpus.graph_edges g
                              WHERE g.src_entity = e.id OR g.dst_entity = e.id))
         OR (e.key LIKE 'doc:%'
+            AND NOT EXISTS (SELECT 1 FROM corpus.documents d WHERE d.id = e.ref_id))
+        OR (e.type = 'statute' AND e.ref_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM corpus.documents d WHERE d.id = e.ref_id))
     """
 )
@@ -371,12 +377,15 @@ NEEDS_CONFIRMATION_CONFIDENCE = 0.5  # flagged for a human (§10.1)
 
 
 def section_label(act_code: str, section_id: str) -> str:
-    """The section entity key the citation pass uses: "s.497 CrPC", "Art.199 Constitution"."""
+    """The section entity key the citation pass uses: "s.489F PPC", "Art.199 Constitution".
+    Uses ``canonical_section_number`` so hyphens ("489-F" vs "489F") never split one section
+    across two nodes."""
+    norm = canonical_section_number(section_id)
     if act_code == "Constitution":
-        return f"Art.{section_id} {act_code}"
-    if section_id.startswith("O."):  # a CPC First Schedule rule, "O.XXI.r.60"
-        return f"{section_id} {act_code}"
-    return f"s.{section_id} {act_code}"
+        return f"Art.{norm} {act_code}"
+    if norm.startswith("O."):  # a CPC First Schedule rule, "O.XXI.r.60"
+        return f"{norm} {act_code}"
+    return f"s.{norm} {act_code}"
 
 
 def _act_entity(title: str, doc_id: uuid.UUID | None) -> Entity:
@@ -537,18 +546,42 @@ def build(engine: Engine) -> Report:
         resolver = build_resolver(conn)
         entities: dict[EntityKey, Entity] = {}
         edges: list[Edge] = []
+        seen_connected_pairs: set[frozenset[EntityKey]] = set()
+
+        # Emit canonical P0 ``statute`` entities for every matched legislation document.
+        for abbr, sid in resolver.statutes.items():
+            title_row = conn.execute(
+                text("SELECT title FROM corpus.documents WHERE id = :id"), {"id": sid}
+            ).first()
+            label = title_row.title if title_row else abbr
+            entities[("statute", f"statute:{abbr}")] = Entity(
+                "statute", f"statute:{abbr}", label, sid
+            )
+
         for row in conn.execute(_JUDGMENTS, execution_options={"yield_per": 200}):
             report.judgments += 1
+            court_norm = normalise_court(row.court)
+            if court_norm is not None:
+                c_key, c_label = court_norm
+                entities.setdefault(("court", c_key), Entity("court", c_key, c_label, None))
             me, targets, relations = extract(row, resolver)
             entities[(me.type, me.key)] = me
             for target in targets:
                 # A resolved judgment's own entity wins over the label another judgment used.
                 entities.setdefault((target.type, target.key), target)
             for (edge_type, dst), (method, confidence) in relations.items():
+                src_ek = (me.type, me.key)
+                if edge_type == "CONNECTED_CASE":
+                    # Canonical undirected deduplication: one row per unordered pair so mutual
+                    # references never create duplicate reverse CONNECTED_CASE rows.
+                    pair = frozenset((src_ek, dst))
+                    if pair in seen_connected_pairs:
+                        continue
+                    seen_connected_pairs.add(pair)
                 edges.append(
                     Edge(
                         edge_type,
-                        (me.type, me.key),
+                        src_ek,
                         dst,
                         row.id,
                         method,

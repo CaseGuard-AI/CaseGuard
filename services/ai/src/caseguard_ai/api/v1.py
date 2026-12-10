@@ -176,9 +176,17 @@ def citation(citationId: uuid.UUID, engine: Annotated[Engine, Depends(get_engine
 
 
 @router.get("/sources/{sourceId}")
-def source(sourceId: uuid.UUID, engine: Annotated[Engine, Depends(get_engine)]) -> Any:
+def source(
+    sourceId: uuid.UUID,
+    engine: Annotated[Engine, Depends(get_engine)],
+    chunkId: uuid.UUID | None = None,
+    sectionId: str | None = None,
+    locator: str | None = None,
+) -> Any:
     with engine.connect() as conn:
-        found = store.get_source(conn, sourceId)
+        found = store.get_source(
+            conn, sourceId, chunk_id=chunkId, section_id=sectionId, locator=locator
+        )
     if found is None:
         raise Problem(404, "Not Found", "no such source")
     return found

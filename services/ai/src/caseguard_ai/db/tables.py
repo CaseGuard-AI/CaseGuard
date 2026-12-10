@@ -258,6 +258,14 @@ graph_edges = Table(
     Index("graph_edges_src_entity_idx", "src_entity"),
     Index("graph_edges_dst_entity_idx", "dst_entity"),
     Index("graph_edges_type_idx", "type"),
+    Index(
+        "graph_edges_null_provenance_key",
+        "type",
+        "src_entity",
+        "dst_entity",
+        unique=True,
+        postgresql_where=text("provenance_doc_id IS NULL"),
+    ),
     schema="corpus",
 )
 

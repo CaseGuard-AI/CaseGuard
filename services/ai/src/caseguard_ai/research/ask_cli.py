@@ -32,7 +32,12 @@ from caseguard_ai.config import Settings, get_settings
 from caseguard_ai.db.tables import answer_traces
 from caseguard_ai.gateway.client import ChatResult, GatewayError, ModelGateway, NoProviderError
 from caseguard_ai.gateway.providers import ProviderConfig, Role
-from caseguard_ai.research.answer import Question, answer_question
+from caseguard_ai.research.answer import (
+    DEFAULT_PIPELINE,
+    PipelineConfig,
+    Question,
+    answer_question,
+)
 from caseguard_ai.retrieval.guard import CorpusNotReady, EmbeddingMismatch
 from caseguard_ai.retrieval.hybrid import Scope
 
@@ -189,6 +194,27 @@ def run(args: argparse.Namespace) -> int:
         allowed_providers=args.providers,
     )
     try:
+        config = DEFAULT_PIPELINE
+        if getattr(args, "enhanced", False) or getattr(args, "graph", False):
+            if getattr(args, "enhanced", False):
+                config = PipelineConfig(
+                    retrieval="hybrid",
+                    rerank=True,
+                    rewrite=False,
+                    issue_extraction=True,
+                    split_retrieval=True,
+                    evidence_gate=True,
+                    graph=bool(getattr(args, "graph", False)),
+                    graph_depth=getattr(args, "graph_depth", 1),
+                )
+            else:
+                config = PipelineConfig(
+                    retrieval="hybrid",
+                    rerank=True,
+                    rewrite=True,
+                    graph=True,
+                    graph_depth=getattr(args, "graph_depth", 1),
+                )
         response = answer_question(
             engine,
             question,
@@ -197,6 +223,7 @@ def run(args: argparse.Namespace) -> int:
             reranker=deps.get_reranker(),
             support_checker=deps.get_support_checker(),
             stale_days=settings.trust_stale_days,
+            config=config,
         )
     except NoProviderError as exc:
         print(
@@ -261,6 +288,23 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--json", action="store_true", help="print JSON instead of text")
     parser.add_argument(
         "--show-prompt", action="store_true", help="also print the passages the model was shown"
+    )
+    parser.add_argument(
+        "--enhanced",
+        action="store_true",
+        help="run B3 issue-aware split retrieval + 5-state evidence gate (plan 0093)",
+    )
+    parser.add_argument(
+        "--graph",
+        action="store_true",
+        help="enable FR-RES-3 Knowledge Graph expansion & constraint",
+    )
+    parser.add_argument(
+        "--graph-depth",
+        type=int,
+        choices=[1, 2],
+        default=1,
+        help="Knowledge Graph traversal depth (default 1)",
     )
     # `pnpm research:ask -- "..."` forwards the `--` literally; drop it.
     return parser.parse_args([a for a in argv if a != "--"])

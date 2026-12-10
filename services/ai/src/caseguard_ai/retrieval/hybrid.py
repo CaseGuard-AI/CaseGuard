@@ -104,6 +104,7 @@ class Passage:
     case_id: uuid.UUID | None = None
     rerank_score: float = 0.0
     retrieved_at: datetime | None = None  # corpus only: when the source was last fetched
+    graph_provenance: dict[str, Any] | None = None
 
 
 @dataclass
@@ -113,9 +114,12 @@ class Retrieval:
     sparse: list[dict[str, Any]] = field(default_factory=list)
     fused: list[dict[str, Any]] = field(default_factory=list)
     reranked: list[dict[str, Any]] = field(default_factory=list)
+    graph: dict[str, Any] | None = None
+    tracks: dict[str, Any] | None = None
 
     def trace(self) -> dict[str, list[dict[str, Any]]]:
-        """The ranked lists, ready for ai.answer_traces (ids and scores only)."""
+        """The four ranked-list columns stored directly on ``ai.answer_traces`` (ids and scores only).
+        ``graph`` and ``tracks`` metadata are stored under ``ai.answer_traces.models``."""
         return {
             "dense": self.dense,
             "sparse": self.sparse,
@@ -333,6 +337,7 @@ def retrieve(
     kinds: Sequence[str] | None = None,
     mode: RetrievalMode = HYBRID,
     rerank: bool = True,
+    graph_expander: Any | None = None,
 ) -> Retrieval:
     """The best ``final_k`` passages for ``question`` within ``scope``, best first. With
     ``law_as_of``, judgments decided after that date are left out (FR-RES-11). With ``kinds``,
@@ -376,10 +381,24 @@ def retrieve(
     candidates = _passages(conn, [key for key, _ in ranked], scope)
     # A ranked key with no passage could only be a case chunk outside the scope; it is dropped.
     keys = [key for key, _ in ranked if key in candidates]
+    graph_trace: dict[str, Any] | None = None
+    demotions: dict[Key, float] = {}
+    if graph_expander is not None and keys:
+        expansion = graph_expander(conn, [candidates[k] for k in keys if k[0] == CORPUS], law_as_of)
+        graph_trace = expansion.trace()
+        demotions = expansion.demotions
+        existing = set(keys)
+        for p in expansion.passages:
+            k: Key = (p.origin, p.chunk_id)
+            if k not in existing:
+                existing.add(k)
+                candidates[k] = p
+                keys.append(k)
     reranked: list[tuple[Key, float]] = []
     if rerank:
         scores = reranker.score(question, [candidates[key].text for key in keys])
-        reranked = sorted(zip(keys, scores, strict=True), key=lambda pair: -pair[1])[:final_k]
+        adjusted = [s - demotions.get(key, 0.0) for key, s in zip(keys, scores, strict=True)]
+        reranked = sorted(zip(keys, adjusted, strict=True), key=lambda pair: -pair[1])[:final_k]
         chosen = reranked
     else:
         # No cross-encoder, so no rerank score: the passages keep their ranked order.
@@ -393,4 +412,5 @@ def retrieve(
         sparse=_listed(sparse),
         fused=_listed(fused),
         reranked=_listed(reranked),
+        graph=graph_trace,
     )

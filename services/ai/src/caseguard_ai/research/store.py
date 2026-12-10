@@ -14,12 +14,15 @@ from typing import Any
 
 from sqlalchemy import Connection, delete, insert, select
 
-from caseguard_ai.db.tables import answer_traces, citations, documents, verifications
+from caseguard_ai.db.tables import answer_traces, chunks, citations, documents, verifications
 
 LANGUAGES = ("en", "ur", "roman_ur")  # ai.v1 Language
 # A statute citation's as-of block (#283) is written into ai.verifications.checks under this key
 # and read back as the citation's own ``temporal`` (ai.v1 CitationTemporal), not as a check.
 TEMPORAL_KEY = "temporal"
+# GraphRAG provenance (plan 0093, FR-PREC-3) is stored in ai.verifications.checks and read back
+# as the optional ``graphProvenance`` field on Citation.
+GRAPH_PROVENANCE_KEY = "graph_provenance"
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,7 @@ def _iso(value: datetime) -> str:
 def _citation_dto(row: Any) -> dict[str, Any]:
     checks = dict(row.checks)
     temporal = checks.pop(TEMPORAL_KEY, None)
+    graph_prov = checks.pop(GRAPH_PROVENANCE_KEY, None)
     out: dict[str, Any] = {
         "id": str(row.id),
         "sourceId": str(row.source_id),
@@ -105,6 +109,8 @@ def _citation_dto(row: Any) -> dict[str, Any]:
     }
     if temporal:
         out["temporal"] = temporal
+    if graph_prov:
+        out["graphProvenance"] = graph_prov
     if row.locator:
         out["locator"] = row.locator
     if row.quote:
@@ -142,7 +148,17 @@ def get_citation(conn: Connection, citation_id: uuid.UUID) -> dict[str, Any] | N
     return _citation_dto(row) if row else None
 
 
-def get_source(conn: Connection, source_id: uuid.UUID) -> dict[str, Any] | None:
+def get_source(
+    conn: Connection,
+    source_id: uuid.UUID,
+    *,
+    chunk_id: uuid.UUID | None = None,
+    section_id: str | None = None,
+    locator: str | None = None,
+) -> dict[str, Any] | None:
+    """Return source metadata plus exact stored passage excerpt when requested (FR-RES-7).
+    Never fabricates URLs or anchors: sets ``exactPassageFound=False`` when no matching chunk
+    exists."""
     row = conn.execute(select(documents).where(documents.c.id == source_id)).mappings().first()
     if row is None:
         return None
@@ -166,4 +182,39 @@ def get_source(conn: Connection, source_id: uuid.UUID) -> dict[str, Any] | None:
     retrieved: datetime | None = row["retrieved_at"]
     if retrieved:
         out["retrievedAt"] = _iso(retrieved)
+
+    if chunk_id is not None or section_id is not None or locator is not None:
+        q = select(chunks.c.id, chunks.c.text, chunks.c.locator, chunks.c.section_id).where(
+            chunks.c.document_id == source_id
+        )
+        chunk_row = None
+        if chunk_id is not None:
+            chunk_row = conn.execute(q.where(chunks.c.id == chunk_id).limit(1)).mappings().first()
+        if chunk_row is None and section_id is not None:
+            norm = section_id.strip().replace("-", "").replace(" ", "").upper()
+            rows = conn.execute(
+                q.where(chunks.c.section_id.is_not(None)).order_by(chunks.c.ordinal)
+            ).mappings()
+            for r in rows:
+                r_norm = str(r["section_id"]).strip().replace("-", "").replace(" ", "").upper()
+                if r_norm == norm:
+                    chunk_row = r
+                    break
+        if chunk_row is None and locator is not None:
+            chunk_row = (
+                conn.execute(
+                    q.where(chunks.c.locator == locator).order_by(chunks.c.ordinal).limit(1)
+                )
+                .mappings()
+                .first()
+            )
+
+        if chunk_row is not None:
+            out["excerpt"] = str(chunk_row["text"])[:4000]
+            out["exactPassageFound"] = True
+            out["matchedChunkId"] = str(chunk_row["id"])
+            if chunk_row["locator"]:
+                out["matchedLocator"] = chunk_row["locator"]
+        else:
+            out["exactPassageFound"] = False
     return out

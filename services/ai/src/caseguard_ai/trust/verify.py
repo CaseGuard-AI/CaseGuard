@@ -29,7 +29,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, text
 
 from caseguard_ai.research.parse import Reply
-from caseguard_ai.research.store import TEMPORAL_KEY, NewCitation
+from caseguard_ai.research.store import GRAPH_PROVENANCE_KEY, TEMPORAL_KEY, NewCitation
 from caseguard_ai.retrieval.hybrid import CORPUS, Passage
 from caseguard_ai.trust import existence
 from caseguard_ai.trust.status import VERIFIER_VERSION, Support, decide, source_flags
@@ -75,6 +75,7 @@ def verify_citation(
     support_claim: str | None = None,
     claim_language: str | None = None,
     temporal: Mapping[str, Any] | None = None,
+    graph_status: Any | None = None,
 ) -> NewCitation:
     """Run the checks for one claim citing one passage, and build its stored citation.
 
@@ -113,6 +114,10 @@ def verify_citation(
             currency = "historical"
         elif temporal.get("status") == "in_force":
             currency = "current"
+    if graph_status is not None:
+        for flag in graph_status.all_flags:
+            if flag not in flags:
+                flags.append(flag)
     checks: dict[str, Any] = {
         "existence": "pass" if checked.passed else "fail",
         "support": support,
@@ -132,6 +137,15 @@ def verify_citation(
     if temporal is not None:
         # Stored with the verification; research.store reads it back as Citation.temporal.
         checks[TEMPORAL_KEY] = dict(temporal)
+    if passage.graph_provenance is not None:
+        checks[GRAPH_PROVENANCE_KEY] = dict(passage.graph_provenance)
+    if graph_status is not None and (
+        graph_status.authoritative_edges or graph_status.informational_edges
+    ):
+        checks["graph_status"] = {
+            "authoritative": list(graph_status.authoritative_edges),
+            "informational": list(graph_status.informational_edges),
+        }
     return NewCitation(
         id=uuid.uuid4(),
         source_id=passage.document_id,
@@ -166,6 +180,7 @@ def verify_markers(
     stale_days: int | None,
     answer_language: str | None = None,
     temporal: Mapping[uuid.UUID, Mapping[str, Any]] | None = None,
+    graph_statuses: Mapping[uuid.UUID, Any] | None = None,
 ) -> Verified:
     """Check every marker of ``reply`` against the passages the model was shown.
 
@@ -200,6 +215,7 @@ def verify_markers(
             support_claim=gloss,
             claim_language=("en" if gloss else answer_language) if localised else None,
             temporal=(temporal or {}).get(passage.chunk_id),
+            graph_status=(graph_statuses or {}).get(passage.chunk_id),
         )
         new.append(citation)
         pieces.append(f"[[c:{citation.id}]]")

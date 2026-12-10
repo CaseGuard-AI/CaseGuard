@@ -288,6 +288,7 @@ def verify_dump(dump_dir: Path) -> Manifest:
 # corpus.amendment_events and corpus.section_versions (loaded from the curation YAML). Add a pair
 # only after reading the migration; the column check below still runs for every dumped table.
 # notebooks/colab-ai-service.ipynb relies on this list too.
+# 0005 adds a partial unique index on corpus.graph_edges (rebuilt by ai:graph-build, never dumped).
 SAFE_RESTORE_PAIRS: frozenset[tuple[str, str]] = frozenset(
     {
         ("0001", "0002"),
@@ -296,6 +297,10 @@ SAFE_RESTORE_PAIRS: frozenset[tuple[str, str]] = frozenset(
         ("0001", "0004"),
         ("0002", "0004"),
         ("0003", "0004"),
+        ("0001", "0005"),
+        ("0002", "0005"),
+        ("0003", "0005"),
+        ("0004", "0005"),
     }
 )
 

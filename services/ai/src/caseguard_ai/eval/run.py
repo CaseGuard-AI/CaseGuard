@@ -44,8 +44,13 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from caseguard_ai.eval.manifest import (
+    assert_no_secrets,
+    build_manifest_v2_section,
+)
 from caseguard_ai.eval.testset import ACTS, FROZEN, sha256
 from caseguard_ai.eval.testset import ROOT as TESTSET_ROOT
+from caseguard_ai.graph.expand import graph_legal_status
 from caseguard_ai.research.answer import (
     DEFAULT_PIPELINE,
     Generated,
@@ -58,11 +63,15 @@ from caseguard_ai.research.prompts import (
     answer_b0_v1,
     answer_v1,
     answer_v2,
+    answer_v3,
+    evidence_gate_v1,
+    issue_extract_v1,
     rewrite_v1,
     translate_v2,
 )
 from caseguard_ai.retrieval import hybrid
 from caseguard_ai.retrieval.hybrid import Passage, Scope
+from caseguard_ai.retrieval.multi_query import JUDGMENT_KINDS, STATUTE_KINDS
 from caseguard_ai.retrieval.rrf import RRF_K
 from caseguard_ai.trust.prompts import support_v1
 from caseguard_ai.trust.status import VERIFIER_VERSION
@@ -85,7 +94,37 @@ BASELINES: dict[str, PipelineConfig] = {
     "B0": PipelineConfig(retrieval="none", rerank=False),
     "B1": PipelineConfig(retrieval="dense", rerank=False),
     "B2": DEFAULT_PIPELINE,
+    "B2+graph": PipelineConfig(retrieval="hybrid", rerank=True, rewrite=True, graph=True),
+    "B2+issue": PipelineConfig(
+        retrieval="hybrid", rerank=True, rewrite=False, issue_extraction=True
+    ),
+    "B2+split": PipelineConfig(retrieval="hybrid", rerank=True, rewrite=True, split_retrieval=True),
+    "B2+issue+split": PipelineConfig(
+        retrieval="hybrid",
+        rerank=True,
+        rewrite=False,
+        issue_extraction=True,
+        split_retrieval=True,
+    ),
+    "B3": PipelineConfig(
+        retrieval="hybrid",
+        rerank=True,
+        rewrite=False,
+        issue_extraction=True,
+        split_retrieval=True,
+        evidence_gate=True,
+    ),
+    "B3+graph": PipelineConfig(
+        retrieval="hybrid",
+        rerank=True,
+        rewrite=False,
+        issue_extraction=True,
+        split_retrieval=True,
+        evidence_gate=True,
+        graph=True,
+    ),
 }
+CORE_BASELINES: tuple[str, ...] = ("B0", "B1", "B2")
 
 # One scratch scope for every evaluation question: no cases, so only the corpus is searched.
 EVAL_USER = uuid.uuid5(uuid.NAMESPACE_URL, "caseguard:eval:run:user")
@@ -204,6 +243,13 @@ class Outcome:
     gold_retrieved: bool | None = None  # a gold section among the passages; None for B0
     error: str | None = None
     translation: str | None = None  # the question in English, when it was translated (#281)
+    model_calls: list[dict[str, Any]] = field(default_factory=list)
+    gate_state: str | None = None
+    execution_outcome: str | None = None
+    statute_in_passages: int | None = None
+    judgment_in_passages: int | None = None
+    graph_trace: dict[str, Any] | None = None
+    passage_ids: list[str] = field(default_factory=list)
 
 
 def score(row: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
@@ -218,7 +264,21 @@ def score(row: dict[str, Any], outcome: Outcome) -> dict[str, Any]:
     """
     gold = gold_keys(row)
     cited = [Cited(a, s, st, (a, s) in gold) for a, s, st in outcome.cited]
-    extra = {"translation": outcome.translation} if outcome.translation is not None else {}
+    extra: dict[str, Any] = {}
+    if outcome.translation is not None:
+        extra["translation"] = outcome.translation
+    if outcome.model_calls:
+        extra["model_calls"] = outcome.model_calls
+    if outcome.gate_state is not None:
+        extra["gate_state"] = outcome.gate_state
+        extra["execution_outcome"] = outcome.execution_outcome
+    if outcome.statute_in_passages is not None:
+        extra["statute_in_passages"] = outcome.statute_in_passages
+        extra["judgment_in_passages"] = outcome.judgment_in_passages
+    if outcome.graph_trace is not None:
+        extra["graph_trace"] = outcome.graph_trace
+    if outcome.passage_ids:
+        extra["passage_ids"] = outcome.passage_ids
     hits = {(c.act, c.section) for c in cited if c.correct}
     if outcome.error is not None:  # a failed question is wrong, never a lucky "not supported"
         correct = False
@@ -371,6 +431,11 @@ def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
     by_chunk = {passage.chunk_id: passage for passage in numbered.values()}
     # A read-only connection: the checks read the corpus, and nothing is committed.
     with p.engine.connect() as conn:
+        graph_statuses = (
+            graph_legal_status(conn, g.found.passages, q.law_as_of)
+            if p.config.graph and g.reply.answerable
+            else None
+        )
         verified = verify_markers(
             conn,
             g.reply,
@@ -382,6 +447,7 @@ def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
             stale_days=p.stale_days,
             answer_language=g.language,
             temporal=g.temporal,
+            graph_statuses=graph_statuses,
         )
         conn.rollback()
     answered = g.reply.answerable and bool(verified.citations)
@@ -403,6 +469,13 @@ def run_question(row: dict[str, Any], p: Pipeline) -> Outcome:
         retrieved={name: len(items) for name, items in trace.items()},
         gold_retrieved=any(_passage_key(x) in gold for x in g.found.passages) if gold else None,
         translation=g.translation,
+        model_calls=list(g.model_calls),
+        gate_state=g.gate_decision.gate_state if g.gate_decision else None,
+        execution_outcome=g.gate_decision.execution_outcome if g.gate_decision else None,
+        statute_in_passages=sum(1 for x in g.found.passages if x.kind in STATUTE_KINDS),
+        judgment_in_passages=sum(1 for x in g.found.passages if x.kind in JUDGMENT_KINDS),
+        graph_trace=g.found.graph,
+        passage_ids=[str(x.chunk_id) for x in g.found.passages],
     )
 
 
@@ -529,10 +602,18 @@ def configuration(
             "max_tokens": settings.llm_generation_max_tokens,
         },
     }
-    answer_prompt = answer_v2.VERSION if language else answer_v1.VERSION
+    answer_prompt = (
+        answer_v3.VERSION
+        if config.evidence_gate
+        else (answer_v2.VERSION if language else answer_v1.VERSION)
+    )
     prompts = {"answer": answer_b0_v1.VERSION if config.retrieval == "none" else answer_prompt}
     if language and config.retrieval != "none":
         prompts["translate"] = translate_v2.VERSION
+    if config.issue_extraction and config.retrieval == "hybrid":
+        prompts["issue_extraction"] = issue_extract_v1.VERSION
+    if config.evidence_gate and config.retrieval != "none":
+        prompts["evidence_gate"] = evidence_gate_v1.VERSION
     pipeline: dict[str, Any] = {"retrieval": config.retrieval, "rerank": config.rerank}
     if config.retrieval != "none":
         models["embedding"] = {
@@ -568,8 +649,23 @@ def configuration(
                 "dense_floor": hybrid.DENSE_FLOOR,
                 "rewrite": config.rewrite,
             }
-            if config.rewrite:
+            if config.rewrite and not config.issue_extraction:
                 prompts["rewrite"] = rewrite_v1.VERSION
+            if config.issue_extraction:
+                pipeline["issue_extraction"] = True
+            if config.split_retrieval:
+                pipeline["split_retrieval"] = True
+                pipeline["statute_kinds"] = list(STATUTE_KINDS)
+                pipeline["calibration_source"] = config.split_config.calibration_source
+            if config.evidence_gate:
+                pipeline["evidence_gate"] = True
+                pipeline["allow_uncalibrated_gate_fallback"] = (
+                    config.allow_uncalibrated_gate_fallback
+                )
+            if config.graph:
+                pipeline["graph"] = True
+                pipeline["graph_depth"] = config.graph_depth
+                pipeline["constraint_demotion"] = config.constraint_demotion
         if config.rerank:
             pipeline["fused_k"] = hybrid.FUSED_K
             models["reranker"] = {
@@ -596,10 +692,10 @@ def run_file_name(started: datetime, baseline: str, n: int = 1, language: str | 
 
 
 def write_run(out_dir: Path, run: dict[str, Any]) -> Path:
-    """Write the run to a new file. An existing run file is never overwritten."""
+    """Write the run to a new file after full-payload secret validation. Never overwrites."""
     out_dir.mkdir(parents=True, exist_ok=True)
     started = datetime.fromisoformat(run["started_at"])
-    body = json.dumps(run, ensure_ascii=False, indent=2) + "\n"
+    body = assert_no_secrets(run)
     n = 1
     while True:
         path = out_dir / run_file_name(
@@ -625,9 +721,10 @@ def build_run(
     limit: int | None,
     scores: list[dict[str, Any]],
     ids: list[str] | None = None,
+    manifest_v2: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     observed = sorted({s["model"] for s in scores if s["model"]})
-    return {
+    out: dict[str, Any] = {
         "format": RUN_FORMAT,
         "started_at": started.isoformat(),
         "finished_at": finished.isoformat(),
@@ -640,6 +737,9 @@ def build_run(
         "metrics": aggregate(scores),
         "questions": scores,
     }
+    if manifest_v2 is not None:
+        out["manifest_v2"] = manifest_v2
+    return out
 
 
 # ── compare ─────────────────────────────────────────────────────────────────────────────────
@@ -852,7 +952,16 @@ def cmd_run(
     from caseguard_ai.retrieval.guard import CorpusNotReady, EmbeddingMismatch
 
     build = build or _build_pipeline
-    path, rows = load_rows(args.heldout, root)
+    dataset_arg = getattr(args, "dataset", None)
+    if dataset_arg:
+        path = Path(dataset_arg)
+        if not path.is_file():
+            path = REPO / dataset_arg
+        rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        split_name = path.stem
+    else:
+        path, rows = load_rows(args.heldout, root)
+        split_name = "heldout" if args.heldout else "dev"
     language = getattr(args, "language", None)
     ids = getattr(args, "ids", None)
     if ids:
@@ -864,17 +973,23 @@ def cmd_run(
         rows = [r for r in rows if r.get(PHRASINGS[language])]
     if args.limit is not None:
         rows = rows[: args.limit]
-    testset = testset_state(path, "heldout" if args.heldout else "dev")
+    testset = testset_state(path, split_name)
     refusal = heldout_refusal(testset)
     if refusal:
         return _fail(refusal, [])
-    names = list(BASELINES) if args.baseline == "all" else [args.baseline]
+    names = list(CORE_BASELINES) if args.baseline == "all" else [args.baseline]
     code = git_state()
     written: list[Path] = []
     for name in names:
         config = BASELINES[name]
         if args.rewrite is not None and config.retrieval == "hybrid":
             config = dataclasses.replace(config, rewrite=args.rewrite == "on")
+        g_depth = getattr(args, "graph_depth", None)
+        if g_depth is not None and config.graph:
+            config = dataclasses.replace(config, graph_depth=g_depth)
+        c_dem = getattr(args, "constraint_demotion", None)
+        if c_dem is not None and config.graph:
+            config = dataclasses.replace(config, constraint_demotion=c_dem)
         pipeline, settings = build(config, args.providers)
         pipeline.language = language
         corpus = corpus_state(pipeline.engine, args.corpus_label)
@@ -917,6 +1032,12 @@ def cmd_run(
             limit=args.limit,
             scores=scores,
             ids=ids,
+            manifest_v2=build_manifest_v2_section(
+                settings=settings,
+                config=config,
+                support_checker=pipeline.support_checker,
+                scores=scores,
+            ),
         )
         out = write_run(Path(args.out), run)
         written.append(out)
@@ -1019,6 +1140,24 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="hybrid baselines: also search the statute-vocabulary rewrite (#303); "
         "default: as the baseline is configured",
+    )
+    parser.add_argument(
+        "--dataset",
+        default=None,
+        help="optional path to an alternative JSONL benchmark (e.g. eval/incidents_dev.jsonl)",
+    )
+    parser.add_argument(
+        "--graph-depth",
+        type=int,
+        choices=[1, 2],
+        default=None,
+        help="graph expansion depth (1 or 2) when baseline has graph enabled",
+    )
+    parser.add_argument(
+        "--constraint-demotion",
+        type=float,
+        default=None,
+        help="experimental constraint demotion for verified overruled/repealed authorities (default 0.0)",
     )
     args = parser.parse_args(argv)
     args.command = "run"

@@ -47,15 +47,30 @@ from sqlalchemy import Engine
 
 from caseguard_ai.gateway.client import GatewayError, ModelGateway
 from caseguard_ai.gateway.providers import ProviderConfig
+from caseguard_ai.graph.expand import (
+    DEFAULT_CONSTRAINT_DEMOTION,
+    DEFAULT_DEPTH,
+    expand_and_constrain,
+    graph_legal_status,
+)
 from caseguard_ai.ingest.embedder import Embedder
 from caseguard_ai.research import language as lang
 from caseguard_ai.research import store
+from caseguard_ai.research.evidence_gate import GateDecision, assess_evidence
+from caseguard_ai.research.issue_extract import IssueAnalysis, extract_issues
 from caseguard_ai.research.parse import Reply, parse_reply
 from caseguard_ai.research.prompts import answer_b0_v1 as b0_prompt
 from caseguard_ai.research.prompts import answer_v1 as prompt
 from caseguard_ai.research.prompts import answer_v2 as prompt_v2
+from caseguard_ai.research.prompts import answer_v3 as prompt_v3
 from caseguard_ai.research.prompts import rewrite_v1, translate_v2
 from caseguard_ai.retrieval.hybrid import Passage, Retrieval, Scope, retrieve
+from caseguard_ai.retrieval.multi_query import (
+    DEFAULT_SPLIT_CONFIG,
+    SplitRetrievalConfig,
+    retrieve_multi_single_pool,
+    retrieve_split,
+)
 from caseguard_ai.retrieval.reranker import Reranker
 from caseguard_ai.temporal.lookup import Coverage, coverage_for, section_key
 from caseguard_ai.trust.status import VERIFIER_VERSION
@@ -158,31 +173,98 @@ def _messages(
     return messages
 
 
+def _v3_messages(
+    q: Question,
+    passages: list[Passage],
+    language: str,
+    english: str | None,
+    decision: GateDecision,
+    coverage: dict[uuid.UUID, Coverage] | None = None,
+) -> list[dict[str, str]]:
+    messages = [{"role": "system", "content": prompt_v3.system_prompt(language)}]
+    for role, content in q.history[-HISTORY_TURNS:]:
+        messages.append({"role": role, "content": content})
+    numbered = [(_heading(p, coverage or {}), p.text) for p in passages]
+
+    def _fmt(items: Any) -> list[str]:
+        out: list[str] = []
+        for a in items:
+            ps = ", ".join(f"[p:{n}]" for n in a.supporting_passages)
+            note = f" ({a.basis_or_gap})" if a.basis_or_gap else ""
+            out.append(f"{a.issue_id}: {a.issue_summary}" + (f" [{ps}]" if ps else "") + note)
+        return out
+
+    mode = "standard" if decision.execution_outcome == "generate_standard" else "qualified"
+    caution = (
+        "Automated evidence sufficiency assessment failed; answer strictly what is directly "
+        "supported by the passages and flag all unassessed issues."
+        if decision.execution_outcome == "failed_fallback"
+        else None
+    )
+    body = prompt_v3.user_message(
+        q.question,
+        numbered,
+        language,
+        mode=mode,
+        supported_lines=_fmt(decision.supported),
+        partial_lines=_fmt(decision.partial),
+        unsupported_lines=_fmt(decision.unsupported),
+        missing_evidence=decision.missing_factual_evidence,
+        clarifications=decision.required_clarification,
+        english=english,
+        caution_banner=caution,
+    )
+    messages.append({"role": "user", "content": body})
+    return messages
+
+
 RetrievalSetting = Literal["none", "dense", "hybrid"]
 
 
 @dataclass(frozen=True)
 class PipelineConfig:
-    """Which parts of the pipeline run (PRD §11 baselines, #276). The default is production.
+    """Which parts of the pipeline run (PRD §11 baselines, #276, plan 0093). The default is B2.
 
     - ``retrieval``: ``hybrid`` (dense + sparse + RRF), ``dense`` (dense only, no fusion), or
-      ``none`` (B0: no passages; the model answers from its own knowledge with prompt
-      ``answer-b0-v1``, so its reply has no ``[[p:N]]`` markers and nothing can be verified).
-    - ``rerank``: the cross-encoder over the candidates. Ignored when ``retrieval`` is ``none``.
-    - ``rewrite``: also search an LLM rewrite of the question in statute vocabulary (#303,
-      plan 0089). Hybrid retrieval only. On by default since the dev sweep: no row lost,
-      dev-009/065/071 (en) and dev-067 (roman_ur) gained.
+      ``none`` (B0: no passages).
+    - ``rerank``: cross-encoder over the candidates. Ignored when ``retrieval`` is ``none``.
+    - ``rewrite``: rewrite-v1 in statute vocabulary (#303). Replaced by ``issue_extraction`` in B3.
+    - ``issue_extraction``: structured multi-issue extraction + query generation (plan 0093).
+    - ``split_retrieval``: separate statute/rule vs judgment retrieval + rank-aggregated rerank.
+    - ``evidence_gate``: 5-state issue-level model-assisted evidence gate (fail-closed default).
+    - ``graph``: FR-RES-3 Knowledge Graph expansion & constraint step (public corpus only).
     """
 
     retrieval: RetrievalSetting = "hybrid"
     rerank: bool = True
     rewrite: bool = True
+    issue_extraction: bool = False
+    split_retrieval: bool = False
+    evidence_gate: bool = False
+    graph: bool = False
+    graph_depth: int = DEFAULT_DEPTH
+    constraint_demotion: float = DEFAULT_CONSTRAINT_DEMOTION
+    allow_uncalibrated_gate_fallback: bool = False
+    split_config: SplitRetrievalConfig = DEFAULT_SPLIT_CONFIG
 
     @property
     def label(self) -> str:
         reranked = self.rerank and self.retrieval != "none"
-        rewritten = self.rewrite and self.retrieval == "hybrid"
-        return self.retrieval + ("+rerank" if reranked else "") + ("+rewrite" if rewritten else "")
+        rewritten = self.rewrite and self.retrieval == "hybrid" and not self.issue_extraction
+        parts = [self.retrieval]
+        if reranked:
+            parts.append("rerank")
+        if rewritten:
+            parts.append("rewrite")
+        if self.issue_extraction and self.retrieval == "hybrid":
+            parts.append("issue")
+        if self.split_retrieval and self.retrieval == "hybrid":
+            parts.append("split")
+        if self.graph and self.retrieval != "none":
+            parts.append(f"graph(d{self.graph_depth})")
+        if self.evidence_gate and self.retrieval != "none":
+            parts.append("gate")
+        return "+".join(parts)
 
 
 DEFAULT_PIPELINE = PipelineConfig()
@@ -201,6 +283,9 @@ class Generated:
     translation: str | None = None  # the question in English, when it was translated
     # Each statute passage's curated history on the date, by chunk id (#283).
     coverage: dict[uuid.UUID, Coverage] = field(default_factory=dict)
+    gate_decision: GateDecision | None = None
+    issue_analysis: IssueAnalysis | None = None
+    model_calls: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def temporal(self) -> dict[uuid.UUID, dict[str, Any]]:
@@ -292,10 +377,24 @@ def generate(
             language,
         )
 
+    model_calls: list[dict[str, Any]] = []
     english: str | None = None
     translated: dict[str, Any] = {}
     if question_language != lang.EN:
+        t_start = time.perf_counter()
         english, translator = translate(gateway, q, question_language)
+        model_calls.append(
+            {
+                "stage": "translation",
+                "role": "generation",
+                "model_id": translator,
+                "prompt_version": translate_v2.VERSION,
+                "latency_ms": round((time.perf_counter() - t_start) * 1000),
+                "status": "ok",
+                "retry_count": 0,
+                "cache_hit": False,
+            }
+        )
         translated = {
             "question_language": question_language,
             "translate_prompt": translate_v2.VERSION,
@@ -304,35 +403,150 @@ def generate(
             "question_en": english,
         }
 
+    search_question = english or q.question
     searched: dict[str, Any] = {}
     extra_queries: list[str] = []
-    if config.rewrite and config.retrieval == "hybrid":
-        search, rewriter = rewrite(gateway, q, english or q.question)
+    analysis: IssueAnalysis | None = None
+
+    if config.issue_extraction and config.retrieval == "hybrid":
+        analysis, ie_call = extract_issues(
+            gateway,
+            search_question,
+            q.allowed_providers,
+            override=q.generation_override,
+        )
+        model_calls.append(ie_call)
+    elif config.rewrite and config.retrieval == "hybrid":
+        r_start = time.perf_counter()
+        search, rewriter = rewrite(gateway, q, search_question)
+        model_calls.append(
+            {
+                "stage": "rewrite",
+                "role": "generation",
+                "model_id": rewriter,
+                "prompt_version": rewrite_v1.VERSION,
+                "latency_ms": round((time.perf_counter() - r_start) * 1000),
+                "status": "ok" if rewriter else "error",
+                "retry_count": 0,
+                "cache_hit": False,
+            }
+        )
         searched = {"rewrite_prompt": rewrite_v1.VERSION, "rewrite_model": rewriter}
         if search:
             searched["search_query"] = search
             extra_queries.append(search)
 
-    with engine.connect() as conn:
-        found = retrieve(
-            conn,
-            english or q.question,
-            q.scope,
-            embedder,
-            reranker,
-            law_as_of=q.law_as_of,
-            mode=config.retrieval,
-            rerank=config.rerank,
-            extra_queries=extra_queries,
+    graph_expander = (
+        (
+            lambda conn, seeds, as_of: expand_and_constrain(
+                conn,
+                seeds,
+                as_of,
+                depth=config.graph_depth,
+                constraint_demotion=config.constraint_demotion,
+            )
         )
+        if config.graph
+        else None
+    )
+
+    ret_start = time.perf_counter()
+    with engine.connect() as conn:
+        if config.split_retrieval and config.retrieval == "hybrid":
+            s_queries = (
+                [rq.query for rq in analysis.statute_queries]
+                if analysis is not None
+                else list(extra_queries)
+            )
+            j_queries = (
+                [rq.query for rq in analysis.judgment_queries]
+                if analysis is not None
+                else list(extra_queries)
+            )
+            found = retrieve_split(
+                conn,
+                search_question,
+                q.scope,
+                embedder,
+                reranker,
+                statute_queries=s_queries,
+                judgment_queries=j_queries,
+                query_type=analysis.query_type if analysis is not None else "direct_statute",
+                law_as_of=q.law_as_of,
+                rerank=config.rerank,
+                cfg=config.split_config,
+                graph_expander=graph_expander,
+            )
+        elif config.issue_extraction and config.retrieval == "hybrid":
+            combined_extras = list(
+                dict.fromkeys(
+                    [rq.query for rq in (analysis.statute_queries if analysis else ())]
+                    + [rq.query for rq in (analysis.judgment_queries if analysis else ())]
+                )
+            )[:4]
+            found = retrieve_multi_single_pool(
+                conn,
+                search_question,
+                q.scope,
+                embedder,
+                reranker,
+                extra_queries=combined_extras,
+                law_as_of=q.law_as_of,
+                rerank=config.rerank,
+                graph_expander=graph_expander,
+            )
+        else:
+            found = retrieve(
+                conn,
+                search_question,
+                q.scope,
+                embedder,
+                reranker,
+                law_as_of=q.law_as_of,
+                mode=config.retrieval,
+                rerank=config.rerank,
+                extra_queries=extra_queries,
+                graph_expander=graph_expander,
+            )
         coverage = coverage_for(conn, found.passages, q.law_as_of)
+    ret_ms = round((time.perf_counter() - ret_start) * 1000)
+    model_calls.append(
+        {
+            "stage": "embedding",
+            "role": "embedding",
+            "model_id": embedder.model_id,
+            "revision": getattr(embedder, "revision", "unknown"),
+            "latency_ms": ret_ms,
+            "status": "ok",
+            "retry_count": 0,
+            "cache_hit": False,
+        }
+    )
+    if config.rerank and found.passages:
+        model_calls.append(
+            {
+                "stage": "reranker",
+                "role": "reranker",
+                "model_id": reranker.model_id,
+                "revision": getattr(reranker, "revision", "unknown"),
+                "latency_ms": None,
+                "status": "ok",
+                "retry_count": 0,
+                "cache_hit": False,
+            }
+        )
     found = as_of_text(found, coverage)
     passages = found.passages
     localised = language != lang.EN
+    active_prompt = (
+        prompt_v3.VERSION
+        if config.evidence_gate
+        else (prompt_v2.VERSION if localised else prompt.VERSION)
+    )
     models = {
         "embedding": f"{embedder.model_id}@{embedder.revision}",
         "reranker": reranker.model_id,
-        "prompt": prompt_v2.VERSION if localised else prompt.VERSION,
+        "prompt": active_prompt,
         "verifier": VERIFIER_VERSION,
         "support": support_checker.model_id,
     }
@@ -344,26 +558,86 @@ def generate(
         models["language"] = language
     models |= translated
     models |= searched
+    if analysis is not None:
+        models["issue_extraction"] = analysis.trace()
+    if found.graph is not None:
+        models["graph"] = found.graph
+    if found.tracks is not None:
+        models["tracks"] = found.tracks
     if coverage:
         models["temporal"] = [
             coverage[p.chunk_id].trace(p.chunk_id) for p in passages if p.chunk_id in coverage
         ]
 
+    gate_decision: GateDecision | None = None
+    if config.evidence_gate:
+        from caseguard_ai.research.issue_extract import fallback_analysis
+
+        gate_analysis = analysis or fallback_analysis(search_question, reason="not_run")
+        gate_decision, gate_call = assess_evidence(
+            gateway,
+            search_question,
+            gate_analysis,
+            passages,
+            q.allowed_providers,
+            override=q.generation_override,
+            allow_uncalibrated_gate_fallback=config.allow_uncalibrated_gate_fallback,
+        )
+        if gate_call is not None:
+            model_calls.append(gate_call)
+        models["evidence_gate"] = gate_decision.trace()
+
     reply = Reply(answerable=False)
     provider: str | None = None
     raw: str | None = None
-    if passages:
+    should_call_gen = bool(passages) and (gate_decision is None or gate_decision.should_generate)
+    if should_call_gen:
+        messages = (
+            _v3_messages(q, passages, language, english, gate_decision, coverage)
+            if gate_decision is not None
+            else _messages(q, passages, language, english, coverage)
+        )
         result = gateway.chat(
             "generation",
-            _messages(q, passages, language, english, coverage),
+            messages,
             q.allowed_providers,
             override=q.generation_override,
         )
         provider = result.provider_id
         models["generation"] = result.model
+        usage = result.usage or {}
+        model_calls.append(
+            {
+                "stage": "generation",
+                "role": "generation",
+                "provider": result.provider_id,
+                "model_id": result.model,
+                "prompt_version": active_prompt,
+                "latency_ms": result.latency_ms,
+                "finish_reason": result.finish_reason,
+                "status": "ok",
+                "retry_count": 0,
+                "cache_hit": False,
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "completion_tokens": usage.get("completion_tokens"),
+                "total_tokens": usage.get("total_tokens"),
+            }
+        )
         raw = result.text
         reply = parse_reply(result.text)
-    return Generated(found, reply, raw, provider, models, language, english, coverage)
+    return Generated(
+        found,
+        reply,
+        raw,
+        provider,
+        models,
+        language,
+        english,
+        coverage,
+        gate_decision=gate_decision,
+        issue_analysis=analysis,
+        model_calls=model_calls,
+    )
 
 
 def answer_question(
@@ -394,6 +668,7 @@ def answer_question(
     numbered = g.numbered
     languages = quote_languages(engine, passages) if reply.answerable else {}
     with engine.begin() as conn:
+        graph_statuses = graph_legal_status(conn, passages, q.law_as_of) if reply.answerable else {}
         verified = verify_markers(
             conn,
             reply,
@@ -405,6 +680,7 @@ def answer_question(
             stale_days=stale_days,
             answer_language=language,
             temporal=g.temporal,
+            graph_statuses=graph_statuses,
         )
         new = verified.citations
         answerable = reply.answerable and bool(new)
