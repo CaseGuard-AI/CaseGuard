@@ -36,7 +36,7 @@ def _wilson_ci95(k: int, n: int) -> list[float] | None:
 def run_audit(conn: Connection, *, sample_seed: int = 42) -> dict[str, Any]:
     tables = [
         "corpus.documents",
-        "corpus.document_sections",
+        "corpus.section_versions",
         "corpus.chunks",
         "corpus.amendment_events",
         "corpus.graph_entities",
@@ -47,6 +47,7 @@ def run_audit(conn: Connection, *, sample_seed: int = 42) -> dict[str, Any]:
         try:
             table_counts[tbl] = int(conn.execute(text(f"SELECT count(*) FROM {tbl}")).scalar_one())  # noqa: S608
         except Exception:
+            conn.rollback()
             table_counts[tbl] = None
 
     kind_source = [
