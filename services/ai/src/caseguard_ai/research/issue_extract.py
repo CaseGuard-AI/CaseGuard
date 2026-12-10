@@ -454,9 +454,13 @@ def extract_issues(
     allowed_providers: list[str] | None,
     *,
     override: ProviderConfig | None = None,
-    max_tokens: int = 1024,
+    max_tokens: int | None = None,
 ) -> tuple[IssueAnalysis, dict[str, Any]]:
-    """Run ``issue-extract-v1`` via the gateway and return ``(IssueAnalysis, call_record)``."""
+    """Run ``issue-extract-v1`` via the gateway and return ``(IssueAnalysis, call_record)``.
+
+    Leaves ``max_tokens=None`` by default so ``ModelGateway.chat`` grants the full generation
+    budget (4096) with automatic retry (8192) for reasoning models like Nemotron-3.5.
+    """
     call_meta: dict[str, Any] = {
         "stage": "issue_extraction",
         "role": "generation",

@@ -62,10 +62,20 @@ def _analysis(
 
 
 class _StubGateway:
-    def __init__(self, reply: str | Exception, *, has_judge: bool = True) -> None:
+    def __init__(
+        self,
+        reply: str | Exception,
+        *,
+        has_judge: bool = True,
+        judge_max_tokens: int | None = None,
+    ) -> None:
         self._reply = reply
         self._has_judge = has_judge
+        if judge_max_tokens is not None:
+            self._settings = type("S", (), {"llm_judge_max_tokens": judge_max_tokens})()
         self.called = False
+        self.last_role: str | None = None
+        self.last_kwargs: dict[str, object] = {}
 
     def provider_for(self, role, allowed_providers, override=None):
         if role == "judge" and not self._has_judge:
@@ -74,6 +84,8 @@ class _StubGateway:
 
     def chat(self, role, messages, allowed_providers, **kwargs):
         self.called = True
+        self.last_role = role
+        self.last_kwargs = dict(kwargs)
         if isinstance(self._reply, Exception):
             raise self._reply
         return ChatResult(
@@ -387,3 +399,45 @@ def test_legal_tokens_and_coverage_respect_short_and_headnote_guards() -> None:
         )
         >= 0.75
     )
+
+
+def test_assess_evidence_routes_away_from_short_judge_budget() -> None:
+    reply = json.dumps(
+        {
+            "issue_assessments": [
+                {
+                    "issue_id": "issue_1",
+                    "status": "supported",
+                    "supporting_passages": [1],
+                    "basis_or_gap": "Section 302 directly defines punishment.",
+                }
+            ],
+            "missing_factual_evidence": [],
+            "required_clarification": [],
+            "rationale": "Direct statutory match.",
+        }
+    )
+    analysis = _analysis([("issue_1", "Punishment for murder under section 302 PPC")])
+    passages = [_passage("Section 302 PPC punishes murder with death.", score=9.0)]
+
+    gw_short = _StubGateway(reply, judge_max_tokens=1024)
+    decision_short, meta_short = assess_evidence(
+        gw_short, "Section 302 PPC?", analysis, passages, None
+    )
+    assert decision_short.gate_state == "sufficient"
+    assert gw_short.last_role == "generation"
+    assert gw_short.last_kwargs.get("max_tokens") is None
+    assert meta_short is not None
+    assert meta_short["role"] == "generation"
+    assert meta_short["max_tokens"] is None
+
+    gw_long = _StubGateway(reply, judge_max_tokens=4096)
+    decision_long, meta_long = assess_evidence(
+        gw_long, "Section 302 PPC?", analysis, passages, None
+    )
+    assert decision_long.gate_state == "sufficient"
+    assert gw_long.last_role == "judge"
+    assert gw_long.last_kwargs.get("max_tokens") is None
+    assert meta_long is not None
+    assert meta_long["role"] == "judge"
+    assert meta_long["max_tokens"] is None

@@ -15,8 +15,12 @@ from caseguard_ai.research.issue_extract import (
 class _StubGateway:
     def __init__(self, reply: str | Exception) -> None:
         self._reply = reply
+        self.last_role: str | None = None
+        self.last_kwargs: dict[str, object] = {}
 
     def chat(self, role, messages, allowed_providers, **kwargs):
+        self.last_role = role
+        self.last_kwargs = dict(kwargs)
         if isinstance(self._reply, Exception):
             raise self._reply
         return ChatResult(
@@ -162,3 +166,21 @@ def test_extract_issues_gateway_error_falls_back_cleanly() -> None:
     assert [i.id for i in analysis.issues] == ["issue_1"]
     assert call_meta["status"] == "error"
     assert call_meta["error_type"] == "GatewayError"
+
+
+def test_extract_issues_leaves_max_tokens_none_for_gateway_retry() -> None:
+    reply = json.dumps(
+        {
+            "query_type": "direct_statute",
+            "total_issues_detected": 1,
+            "issues": ["Punishment for murder under section 302 PPC"],
+            "statute_queries": [{"issue_indices": [0], "query": "section 302 PPC"}],
+            "judgment_queries": [],
+        }
+    )
+    gw = _StubGateway(reply)
+    analysis, call_meta = extract_issues(gw, "What is section 302 PPC?", None)
+    assert not analysis.extraction_failed
+    assert gw.last_role == "generation"
+    assert gw.last_kwargs.get("max_tokens") is None
+    assert call_meta["max_tokens"] is None

@@ -585,14 +585,16 @@ def assess_evidence(
     allowed_providers: list[str] | None,
     *,
     override: ProviderConfig | None = None,
-    max_tokens: int = 1024,
+    max_tokens: int | None = None,
     allow_uncalibrated_gate_fallback: bool = False,
     uncalibrated_coverage_threshold: float | None = None,
 ) -> tuple[GateDecision, dict[str, Any] | None]:
     """Run Tier 1 empty check + Tier 2 model-assisted issue-level gate.
 
-    Prefers the ``judge`` role when configured in the request's allow-list, otherwise falls back
-    to the ``generation`` role (never widening ``allowed_providers``, SEC-11).
+    Uses ``max_tokens=None`` by default so ``ModelGateway.chat`` enables automatic budget retry
+    for reasoning models (e.g., Nemotron-3.5). Prefers the ``judge`` role when its configured
+    budget is adequate (>= 4096), otherwise uses ``generation`` (never widening
+    ``allowed_providers``, SEC-11).
     """
     if not passages:
         return (
@@ -611,6 +613,9 @@ def assess_evidence(
     role: Literal["judge", "generation"] = "judge"
     try:
         gateway.provider_for("judge", allowed_providers)
+        judge_budget = getattr(getattr(gateway, "_settings", None), "llm_judge_max_tokens", 4096)
+        if max_tokens is None and isinstance(judge_budget, int) and judge_budget < 4096:
+            role = "generation"
     except NoProviderError:
         role = "generation"
 
