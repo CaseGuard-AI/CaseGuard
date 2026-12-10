@@ -15,6 +15,13 @@ Follow §6.1 step 2.
 - Also fill in `gold_subcategory` if you know it, plus `reviewer` and `notes`.
 - **Hide the `predicted_area`, `predicted_subcategory`, `confidence`, `reason` and `evidence` columns while you label**, so your labels stay blind.
 - Split the rows between reviewers, and have a second reviewer check a few disagreements.
+- Start the interactive helper from the repository root with:
+
+  ```powershell
+  uv run --project services/ai --with pyyaml python scripts/label_sample.py
+  ```
+
+  It reads matching `full_text` records from `services/collector/data/partitions/*/documents/*.jsonl` by `collector_id`. Use `--text-dir <folder>` to add `.txt` files whose names match a sample `document_id` or `collector_id`. If no local text is available, the helper prints a clickable link to the official judgment.
 - Then commit the filled copy as `sample-v1-labelled.csv` and run:
 
 ```powershell
