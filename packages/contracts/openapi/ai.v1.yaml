@@ -121,6 +121,18 @@ paths:
       summary: A corpus source record (FR-RES-7)
       parameters:
         - $ref: "#/components/parameters/SourceId"
+        - name: chunkId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: sectionId
+          in: query
+          required: false
+          schema: { type: string, maxLength: 120 }
+        - name: locator
+          in: query
+          required: false
+          schema: { type: string, maxLength: 200 }
       responses:
         "200":
           description: Source record
@@ -571,6 +583,35 @@ components:
         quoteLanguage: { $ref: "#/components/schemas/Language" }
         verification: { $ref: "#/components/schemas/Verification" }
         temporal: { $ref: "#/components/schemas/CitationTemporal" }
+        graphProvenance: { $ref: "#/components/schemas/GraphProvenance" }
+
+    GraphProvenance:
+      description: Typed knowledge-graph provenance when a cited passage was introduced by GraphRAG expansion (FR-PREC-3).
+      type: object
+      required:
+        - graphDerived
+        - edgeId
+        - edgeType
+        - direction
+        - depth
+        - extractionMethod
+        - confidence
+        - verificationStatus
+        - humanConfirmed
+      properties:
+        graphDerived: { type: boolean }
+        edgeId: { type: string, format: uuid }
+        edgeType: { $ref: "#/components/schemas/GraphEdgeType" }
+        direction: { type: string, enum: [outgoing, incoming] }
+        depth: { type: integer, minimum: 1 }
+        seedDocumentId: { type: string }
+        targetEntityId: { type: string }
+        targetEntityLabel: { type: string }
+        provenanceDocumentId: { type: [string, "null"], format: uuid }
+        extractionMethod: { type: string, enum: [metadata, regex, human] }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        verificationStatus: { $ref: "#/components/schemas/TrustStatus" }
+        humanConfirmed: { type: boolean }
 
     CitationTemporal:
       description: |
@@ -700,6 +741,14 @@ components:
         language: { $ref: "#/components/schemas/Language" }
         excerpt:
           description: Text around the cited locator, verbatim.
+          type: string
+        exactPassageFound:
+          description: True when a requested chunkId, sectionId, or locator matched a stored passage; false when unavailable rather than fabricated.
+          type: boolean
+        matchedChunkId:
+          type: string
+          format: uuid
+        matchedLocator:
           type: string
         retrievedAt: { type: string, format: date-time }
 

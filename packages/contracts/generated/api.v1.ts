@@ -1667,6 +1667,33 @@ export interface components {
             /** @description The temporal store's plain statement of what is and isn't known: an English diagnostic for logs and debugging, never localised. Clients build the text they display from `status`, `asOf` and `validTo` (as the web `TemporalBadge` does). */
             message: string;
         };
+        /**
+         * @description Edge types of the P0 graph taxonomy (§9.2). `OVERRULES` edges are created only from an
+         *     explicit statement in the source metadata or with human confirmation, never from model
+         *     inference alone.
+         * @enum {string}
+         */
+        GraphEdgeType: "CITES_SECTION" | "CITES_JUDGMENT" | "AMENDS" | "SUBSTITUTES" | "INSERTS" | "OMITS" | "REPEALS" | "OVERRULES" | "CONNECTED_CASE";
+        /** @description Typed knowledge-graph provenance when a cited passage was introduced by GraphRAG expansion (FR-PREC-3). */
+        GraphProvenance: {
+            graphDerived: boolean;
+            /** Format: uuid */
+            edgeId: string;
+            edgeType: components["schemas"]["GraphEdgeType"];
+            /** @enum {string} */
+            direction: "outgoing" | "incoming";
+            depth: number;
+            seedDocumentId?: string;
+            targetEntityId?: string;
+            targetEntityLabel?: string;
+            /** Format: uuid */
+            provenanceDocumentId?: string | null;
+            /** @enum {string} */
+            extractionMethod: "metadata" | "regex" | "human";
+            confidence: number;
+            verificationStatus: components["schemas"]["TrustStatus"];
+            humanConfirmed: boolean;
+        };
         Citation: {
             /** Format: uuid */
             id: string;
@@ -1685,6 +1712,7 @@ export interface components {
             quoteLanguage?: components["schemas"]["Language"];
             verification: components["schemas"]["Verification"];
             temporal?: components["schemas"]["CitationTemporal"];
+            graphProvenance?: components["schemas"]["GraphProvenance"];
         };
         /**
          * @description The processing stages of FR-DOC-2, in order. `ocr` runs only where a page has no text
@@ -1705,13 +1733,6 @@ export interface components {
             /** @description Only judgments citing this statute section, e.g. "s.497 CrPC". */
             sectionRef?: string;
         };
-        /**
-         * @description Edge types of the P0 graph taxonomy (§9.2). `OVERRULES` edges are created only from an
-         *     explicit statement in the source metadata or with human confirmation, never from model
-         *     inference alone.
-         * @enum {string}
-         */
-        GraphEdgeType: "CITES_SECTION" | "CITES_JUDGMENT" | "AMENDS" | "SUBSTITUTES" | "INSERTS" | "OMITS" | "REPEALS" | "OVERRULES" | "CONNECTED_CASE";
         /** @description The graph edge that brought a graph-derived hit in. */
         PrecedentVia: {
             /** Format: uuid */
@@ -1948,6 +1969,11 @@ export interface components {
             language: components["schemas"]["Language"];
             /** @description Text around the cited locator, verbatim. */
             excerpt?: string;
+            /** @description True when a requested chunkId, sectionId, or locator matched a stored passage; false when unavailable rather than fabricated. */
+            exactPassageFound?: boolean;
+            /** Format: uuid */
+            matchedChunkId?: string;
+            matchedLocator?: string;
             /** Format: date-time */
             retrievedAt?: string;
         };
@@ -3395,7 +3421,11 @@ export interface operations {
     };
     getSource: {
         parameters: {
-            query?: never;
+            query?: {
+                chunkId?: string;
+                sectionId?: string;
+                locator?: string;
+            };
             header?: never;
             path: {
                 sourceId: string;

@@ -1,12 +1,14 @@
 "use client";
 
-import { GitBranch, Info, LoaderCircle, Search } from "lucide-react";
+import { GitBranch, Info, List, LoaderCircle, Network, Search } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useId, useState, type FormEvent } from "react";
 import { FlagChips } from "@/components/research/trust-details";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { GraphExplorer } from "./graph-explorer";
 import {
   precedentErrorKey,
   useSearchPrecedents,
@@ -41,11 +43,27 @@ const emptyFilters: Record<keyof PrecedentFilters, string> = {
 // judgments linked to them in the knowledge graph, each labelled by origin (FR-PREC-3).
 export function PrecedentSearch() {
   const t = useTranslations("Precedents");
+  const searchParams = useSearchParams() as ReturnType<typeof useSearchParams> | null;
+  const deepLinkSource = searchParams?.get("source")?.trim() || null;
+  const deepLinkLabel = searchParams?.get("label")?.trim() || "";
+  const deepLink = deepLinkSource
+    ? { sourceId: deepLinkSource, label: deepLinkLabel || deepLinkSource }
+    : null;
+
   const search = useSearchPrecedents();
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState(emptyFilters);
   const [includeGraph, setIncludeGraph] = useState(true);
   const [selected, setSelected] = useState<PrecedentHit | null>(null);
+  const [viewOverride, setViewOverride] = useState<{
+    forSource: string | null;
+    mode: "list" | "graph";
+  } | null>(null);
+  const view =
+    viewOverride?.forSource === deepLinkSource ? viewOverride.mode : deepLink ? "graph" : "list";
+  const setView = (mode: "list" | "graph") =>
+    setViewOverride({ forSource: deepLinkSource, mode });
+
   const ids = {
     court: useId(),
     area: useId(),
@@ -87,6 +105,12 @@ export function PrecedentSearch() {
   );
 
   const result = search.data;
+  const hasGraphContext = Boolean(result || deepLink);
+  const effectiveInitialFocus =
+    result && result.hits.length > 0 && !result.hits.some((h) => h.sourceId === deepLink?.sourceId)
+      ? null
+      : deepLink;
+
   return (
     <div className="space-y-6">
       <form
@@ -144,24 +168,60 @@ export function PrecedentSearch() {
         </div>
       </form>
 
-      {!result && !search.isPending && (
+      {hasGraphContext && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {result ? (
+            <p className="text-xs font-medium text-muted-foreground">
+              {t("results.count", { count: result.hits.length })}
+            </p>
+          ) : (
+            <span />
+          )}
+          <div role="group" aria-label={t("views.label")} className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant={view === "list" ? "default" : "outline"}
+              size="sm"
+              aria-pressed={view === "list"}
+              onClick={() => setView("list")}
+            >
+              <List className="size-3.5" aria-hidden />
+              {t("views.list")}
+            </Button>
+            <Button
+              type="button"
+              variant={view === "graph" ? "default" : "outline"}
+              size="sm"
+              aria-pressed={view === "graph"}
+              onClick={() => setView("graph")}
+            >
+              <Network className="size-3.5" aria-hidden />
+              {t("views.graph")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {!result && !search.isPending && view === "list" && (
         <p className="text-sm text-muted-foreground">{t("results.intro")}</p>
       )}
 
-      {result && (
+      {result && !result.graphAvailable && (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-sm border border-warning/20 bg-warning-soft p-3 text-sm text-warning"
+        >
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {t("results.noGraph")}
+        </p>
+      )}
+
+      {view === "graph" && hasGraphContext && (
+        <GraphExplorer hits={result?.hits ?? []} initialFocus={effectiveInitialFocus} />
+      )}
+
+      {view === "list" && result && (
         <section aria-label={t("results.label")} className="space-y-3">
-          {!result.graphAvailable && (
-            <p
-              role="status"
-              className="flex items-start gap-2 rounded-sm border border-warning/20 bg-warning-soft p-3 text-sm text-warning"
-            >
-              <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-              {t("results.noGraph")}
-            </p>
-          )}
-          <p className="text-xs font-medium text-muted-foreground">
-            {t("results.count", { count: result.hits.length })}
-          </p>
           {result.hits.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("results.empty")}</p>
           ) : (

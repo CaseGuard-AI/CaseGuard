@@ -1,10 +1,11 @@
 "use client";
 
+import { GitBranch } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { TrustBadge } from "@/components/trust-badge";
 import { dirOf, langOf } from "@/lib/language";
 import { useCitation, useSource, type Citation } from "./queries";
-import { TemporalBadge } from "./trust-details";
+import { FlagChips, TemporalBadge } from "./trust-details";
 
 export type Numbered = { citation: Citation; n: number };
 
@@ -33,8 +34,10 @@ export function SourcesList({
 
 function SourceRow({ item, onOpen }: { item: Numbered; onOpen: () => void }) {
   const t = useTranslations("Research.source");
+  const tEdge = useTranslations("Precedents.edgeTypes");
   const citation = useCitation(item.citation).data;
   const source = useSource(citation.sourceId).data;
+  const provenance = citation.graphProvenance;
 
   return (
     <button
@@ -66,8 +69,20 @@ function SourceRow({ item, onOpen }: { item: Numbered; onOpen: () => void }) {
                 .join(" · ")}
             </p>
           )}
-          <div className="pt-1">
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
             <TrustBadge status={citation.verification.status} />
+            {provenance?.graphDerived === true && (
+              <span
+                data-graph-derived="true"
+                data-edge={provenance.edgeType}
+                title={tEdge(provenance.edgeType)}
+                className="inline-flex items-center gap-1 rounded-sm border border-border bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+              >
+                <GitBranch className="size-3" aria-hidden />
+                {t("graphDerived")}
+              </span>
+            )}
+            <FlagChips flags={citation.verification.flags} />
           </div>
           <TemporalBadge temporal={citation.temporal} />
         </div>

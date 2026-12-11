@@ -1,10 +1,8 @@
 "use client";
 
-import { ArrowDownLeft, ArrowUpRight, ExternalLink } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
-import { safeUrl } from "@/components/research/source-panel";
-import { useSource } from "@/components/research/queries";
 import { TrustBadge } from "@/components/trust-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +14,9 @@ import {
 } from "@/components/ui/sheet";
 import { statusOf } from "@/lib/api-query";
 import { useRelationships, type PrecedentHit, type Relationship } from "./queries";
+import { SourceViewer } from "./source-viewer";
+
+type SourceSelection = { id: string; label: string; entityType?: string };
 
 // A judgment's typed relationships, each with its provenance and stored status (FR-PREC-2,
 // FR-PREC-4). Outgoing and incoming edges are listed apart. An entity that is a corpus record
@@ -29,7 +30,7 @@ export function RelationshipsPanel({
 }) {
   const t = useTranslations("Precedents.relationships");
   const tCommon = useTranslations("Common");
-  const [source, setSource] = useState<{ id: string; label: string } | null>(null);
+  const [source, setSource] = useState<SourceSelection | null>(null);
   return (
     <Sheet
       open={hit !== null}
@@ -50,7 +51,7 @@ export function RelationshipsPanel({
           <SheetDescription>{source ? t("sourceDescription") : t("description")}</SheetDescription>
         </SheetHeader>
         {hit && !source && <RelationshipsBody sourceId={hit.sourceId} onOpenSource={setSource} />}
-        {source && <SourceBody sourceId={source.id} onBack={() => setSource(null)} />}
+        {source && <SourceBody source={source} onBack={() => setSource(null)} />}
       </SheetContent>
     </Sheet>
   );
@@ -61,7 +62,7 @@ function RelationshipsBody({
   onOpenSource,
 }: {
   sourceId: string;
-  onOpenSource: (s: { id: string; label: string }) => void;
+  onOpenSource: (s: SourceSelection) => void;
 }) {
   const t = useTranslations("Precedents.relationships");
   const query = useRelationships(sourceId);
@@ -109,7 +110,7 @@ function RelationshipRow({
   onOpenSource,
 }: {
   relationship: Relationship;
-  onOpenSource: (s: { id: string; label: string }) => void;
+  onOpenSource: (s: SourceSelection) => void;
 }) {
   const t = useTranslations("Precedents");
   const format = useFormatter();
@@ -128,7 +129,13 @@ function RelationshipRow({
           <button
             type="button"
             className="font-medium text-primary hover:underline"
-            onClick={() => onOpenSource({ id: other.sourceId!, label: other.label })}
+            onClick={() =>
+              onOpenSource({
+                id: other.sourceId!,
+                label: other.label,
+                entityType: other.entityType,
+              })
+            }
             aria-label={t("relationships.openSource", { label: other.label })}
           >
             <bdi>{other.label}</bdi>
@@ -153,67 +160,58 @@ function RelationshipRow({
           <dd>{provenance.humanConfirmed ? t("relationships.yes") : t("relationships.no")}</dd>
         </div>
       </dl>
-      {r.validFrom && (
+      {(r.validFrom || r.validTo) && (
         <p className="text-[11px] text-muted-foreground">
-          {t("relationships.validFrom", {
-            date: format.dateTime(new Date(r.validFrom), { dateStyle: "medium", timeZone: "UTC" }),
-          })}
+          {[
+            r.validFrom &&
+              t("relationships.validFrom", {
+                date: format.dateTime(new Date(r.validFrom), {
+                  dateStyle: "medium",
+                  timeZone: "UTC",
+                }),
+              }),
+            r.validTo &&
+              t("relationships.validTo", {
+                date: format.dateTime(new Date(r.validTo), {
+                  dateStyle: "medium",
+                  timeZone: "UTC",
+                }),
+              }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
+      )}
+      {provenance.documentId && (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() =>
+              onOpenSource({
+                id: provenance.documentId!,
+                label: t("relationships.openProvenance"),
+              })
+            }
+          >
+            {t("relationships.openProvenance")}
+          </Button>
+        </div>
       )}
     </li>
   );
 }
 
-function SourceBody({ sourceId, onBack }: { sourceId: string; onBack: () => void }) {
-  const t = useTranslations("Precedents.source");
-  const format = useFormatter();
-  const source = useSource(sourceId);
-  const official = safeUrl(source.data?.officialUrl);
+function SourceBody({ source, onBack }: { source: SourceSelection; onBack: () => void }) {
   return (
-    <div className="space-y-4 px-4 pb-6">
-      <Button variant="outline" size="sm" onClick={onBack}>
-        {t("back")}
-      </Button>
-      {source.isPending && <p className="text-xs text-muted-foreground">{t("loading")}</p>}
-      {source.isError && <p className="text-xs text-muted-foreground">{t("unavailable")}</p>}
-      {source.data && (
-        <>
-          <p className="text-sm font-semibold" dir="auto">
-            {source.data.title}
-          </p>
-          <dl className="grid grid-cols-2 gap-4 text-xs">
-            <div>
-              <dt className="text-muted-foreground">{t("citation")}</dt>
-              <dd dir="ltr">{source.data.citation}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">{t("court")}</dt>
-              <dd>{source.data.court}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">{t("decidedOn")}</dt>
-              <dd>
-                {source.data.decidedOn &&
-                  format.dateTime(new Date(source.data.decidedOn), {
-                    dateStyle: "medium",
-                    timeZone: "UTC",
-                  })}
-              </dd>
-            </div>
-          </dl>
-          {official && (
-            <a
-              href={official}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-            >
-              <ExternalLink className="size-3.5" aria-hidden />
-              {t("official")}
-            </a>
-          )}
-        </>
-      )}
+    <div className="px-4 pb-6">
+      <SourceViewer
+        sourceId={source.id}
+        label={source.label}
+        entityType={source.entityType}
+        onBack={onBack}
+      />
     </div>
   );
 }

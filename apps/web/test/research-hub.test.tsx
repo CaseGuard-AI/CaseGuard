@@ -220,7 +220,9 @@ describe("ResearchHub", () => {
     expect(within(panel).getByText(ur.Trust.flags.overruled)).toBeTruthy();
     expect(within(panel).getByText(ur.Trust.flags.stale)).toBeTruthy();
     expect(within(panel).getByText(ur.Research.source.thirdParty)).toBeTruthy();
-    expect(within(panel).queryByRole("link")).toBeNull();
+    expect(within(panel).queryByRole("link", { name: ur.Research.source.openOfficial })).toBeNull();
+    const links = within(panel).queryAllByRole("link");
+    expect(links.every((l) => !l.getAttribute("href")?.startsWith("javascript:"))).toBe(true);
   });
 
   it("shows the current stored status everywhere once the citation lookup returns (FR-TRUST-10)", async () => {

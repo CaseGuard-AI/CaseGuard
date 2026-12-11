@@ -378,6 +378,12 @@ export class AiHttpError extends Error {
   }
 }
 
+export interface SourceQuery {
+  chunkId?: string;
+  sectionId?: string;
+  locator?: string;
+}
+
 // Every method rejects on a non-2xx response (AiHttpError) or a timeout.
 export interface AiClient {
   info(): Promise<{ service: string; version: string }>;
@@ -386,7 +392,7 @@ export interface AiClient {
   /** A citation with its current stored verification (FR-TRUST-5). */
   getCitation(citationId: string): Promise<Citation>;
   /** A corpus source record (FR-RES-7). */
-  getSource(sourceId: string): Promise<Source>;
+  getSource(sourceId: string, query?: SourceQuery): Promise<Source>;
   /** Submits an ingestion attempt (202). Idempotent per (documentId, attempt). */
   startIngestion(documentId: string, req: IngestionRequest): Promise<IngestionStatus>;
   /** The current attempt's status, for polling. */
@@ -437,7 +443,14 @@ export function createAiClient(
         answerTimeoutMs,
       ),
     getCitation: (id) => call(`/ai/v1/citations/${encodeURIComponent(id)}`),
-    getSource: (id) => call(`/ai/v1/sources/${encodeURIComponent(id)}`),
+    getSource: (id, query) => {
+      const qs = new URLSearchParams();
+      if (query?.chunkId) qs.set("chunkId", query.chunkId);
+      if (query?.sectionId) qs.set("sectionId", query.sectionId);
+      if (query?.locator) qs.set("locator", query.locator);
+      const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+      return call(`/ai/v1/sources/${encodeURIComponent(id)}${suffix}`);
+    },
     listLintRulesets: () => call("/ai/v1/lint/rulesets"),
     lint: (req) =>
       call("/ai/v1/lint", {

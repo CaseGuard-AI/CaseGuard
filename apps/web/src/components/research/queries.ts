@@ -6,9 +6,17 @@ import { api, type Schemas } from "@/lib/api";
 import { ApiError, statusOf, unwrap } from "@/lib/api-query";
 
 export type Citation = Schemas["Citation"];
+export type GraphProvenance = Schemas["GraphProvenance"];
+export type Source = Schemas["Source"];
 export type Conversation = Schemas["Conversation"];
 export type Message = Schemas["Message"];
 export type ConversationSummary = Schemas["ConversationSummary"];
+
+export type SourceQueryOpts = {
+  chunkId?: string;
+  sectionId?: string;
+  locator?: string;
+};
 
 /** The ask box's error message key under `Research.errors`. */
 export function researchErrorKey(error: unknown): string {
@@ -141,10 +149,26 @@ export function useCitation(citation: Citation) {
   });
 }
 
-export function useSource(sourceId: string) {
+export function useSource(sourceId: string, opts?: SourceQueryOpts) {
+  const chunkId = opts?.chunkId?.trim() || undefined;
+  const sectionId = opts?.sectionId?.trim() || undefined;
+  const locator = opts?.locator?.trim() || undefined;
+  const query: SourceQueryOpts = {};
+  if (chunkId) query.chunkId = chunkId;
+  if (sectionId) query.sectionId = sectionId;
+  if (locator) query.locator = locator;
+  const hasQuery = Boolean(chunkId || sectionId || locator);
+
   return useQuery({
-    queryKey: ["source", sourceId],
-    queryFn: () => unwrap(api.GET("/sources/{sourceId}", { params: { path: { sourceId } } })),
+    queryKey: hasQuery
+      ? ["source", sourceId, chunkId ?? "", sectionId ?? "", locator ?? ""]
+      : ["source", sourceId],
+    queryFn: () =>
+      unwrap(
+        api.GET("/sources/{sourceId}", {
+          params: { path: { sourceId }, ...(hasQuery ? { query } : {}) },
+        }),
+      ),
     staleTime: Infinity,
     retry: false,
   });

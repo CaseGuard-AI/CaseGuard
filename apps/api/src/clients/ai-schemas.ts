@@ -41,7 +41,6 @@ export const citationTemporalSchema = z.looseObject({
   message: z.string().max(500),
 });
 
-// FR-RES-6, FR-TRUST-4: every citation carries exactly one stored verification status.
 export const citationSchema = z.looseObject({
   id: z.uuid(),
   sourceId: z.uuid(),
@@ -52,6 +51,12 @@ export const citationSchema = z.looseObject({
     lastVerifiedAt: z.string(),
   }),
   temporal: citationTemporalSchema.optional(),
+  graphProvenance: z
+    .looseObject({
+      graphDerived: z.boolean(),
+      edgeType: z.enum(GRAPH_EDGE_TYPES),
+    })
+    .optional(),
 });
 
 export const answerSchema = z.object({
@@ -69,6 +74,9 @@ export const sourceSchema = z.looseObject({
   title: z.string(),
   officialUrl: z.url(),
   language: languageSchema,
+  exactPassageFound: z.boolean().optional(),
+  matchedChunkId: z.uuid().optional(),
+  matchedLocator: z.string().optional(),
 });
 
 export const parseCitation = (raw: unknown) => citationSchema.parse(raw) as Citation;

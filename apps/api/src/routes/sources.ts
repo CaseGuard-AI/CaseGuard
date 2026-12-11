@@ -10,6 +10,12 @@ import { HttpProblem } from "../lib/problem.js";
 
 const id = z.uuid();
 
+const sourceQuerySchema = z.strictObject({
+  chunkId: z.uuid().optional(),
+  sectionId: z.string().trim().min(1).max(120).optional(),
+  locator: z.string().trim().min(1).max(200).optional(),
+});
+
 const notFound = (what: string) => new HttpProblem(404, "Not Found", `No such ${what}.`);
 
 /**
@@ -65,7 +71,20 @@ export function sourcesRouter(deps: { db: Db; jwtSecret: string; ai: AiClient })
   router.get("/sources/:sourceId", async (req, res) => {
     const sourceId = id.safeParse(req.params.sourceId);
     if (!sourceId.success) throw notFound("source");
-    res.json(await fromAi("source", req.log, () => ai.getSource(sourceId.data), parseSource));
+    const parsedQuery = sourceQuerySchema.safeParse(req.query);
+    if (!parsedQuery.success) {
+      throw new HttpProblem(400, "Bad Request", "Invalid source query parameters.");
+    }
+    const query = parsedQuery.data;
+    const hasQuery = Boolean(query.chunkId || query.sectionId || query.locator);
+    res.json(
+      await fromAi(
+        "source",
+        req.log,
+        () => (hasQuery ? ai.getSource(sourceId.data, query) : ai.getSource(sourceId.data)),
+        parseSource,
+      ),
+    );
   });
 
   return router;

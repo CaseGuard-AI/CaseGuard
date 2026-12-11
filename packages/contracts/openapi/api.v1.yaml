@@ -1162,6 +1162,18 @@ paths:
           in: path
           required: true
           schema: { type: string, format: uuid }
+        - name: chunkId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: sectionId
+          in: query
+          required: false
+          schema: { type: string, maxLength: 120 }
+        - name: locator
+          in: query
+          required: false
+          schema: { type: string, maxLength: 200 }
       responses:
         "200":
           description: Source
