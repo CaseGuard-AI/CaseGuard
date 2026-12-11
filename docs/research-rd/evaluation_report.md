@@ -2,7 +2,7 @@
 
 > **Branch:** `feature/rag-issue-retrieval-gate` (Runtime 2 Stage 5a/5b on `b496779`; current head `af284a7` after reasoning-budget fix + regression tests) · **Base `staging`:** `936d2d9bf4d090baf64be9ab7c1b4c550ff81e84` (`936d2d9`) · **Remote Backup:** `origin/backup/pre-rag-improvements-2026-12-10` (`936d2d9`)  
 > **Frozen Heldout Integrity:** `eval/testset/heldout.jsonl` unread & untouched (`eval.testset check`: `heldout.jsonl matches FROZEN.sha256` → `ok`).  
-> **Live Measurement Status:** **Stage 0.5, Stage 5a, Stage 5b, Stage 5c `incidents_dev.jsonl` (`7/7` arms), Stage 5c `graph_dev.jsonl` (`4/4` arms), Stage 5c `dev12` English (`5/5` arms), Stage 5c Urdu `B3+graph-ur` (`4/4` rows), and Gate 2 P1 Frontend (`apps/web` `241/241` tests + production build) are verified** against pinned corpus `eval-frozen-2` (`2026-11-28-4`, SHA-256 `1369afea326d4665...`; Runtime 1 completely untouched). Remaining Runtime 2 resume items (Step 4d cricket/bouncer demo, 3 HTTP-429-interrupted 4-row `ur`/`roman_ur` runs, and exact `p50`/`p95` latencies for the newly completed runs) are explicitly marked **`[PENDING: Runtime 2 Step 4d & 3 ur/roman_ur retries]`**.
+> **Live Measurement Status:** **COMPLETE for Gate 1 (Stages 0.5, 5a, 5b, 5c) and Gate 2 (P1 Frontend)** against pinned corpus `eval-frozen-2` (`2026-11-28-4`, SHA-256 `1369afea326d4665...`; Runtime 1 completely untouched; `26` artifacts archived in `/content/r2-results.zip`, `134,051` bytes; `179.42` CU remaining). One small 4-row language comparison arm (`B2-roman_ur`) exhausted all 5 retry attempts under rolling NVIDIA NIM `HTTP 429` throttling and is honestly recorded as incomplete.
 
 ---
 
@@ -18,7 +18,7 @@
 - **Isolated Runtime 2 Hardware ([colab-runtime2-eval.ipynb](file:///c:/Users/It%20Zone/Desktop/Github/CaseGuard/notebooks/colab-runtime2-eval.ipynb), Runtime 1 untouched):**
   - GPU: **`NVIDIA L4`** (`23,034 MiB` total VRAM, `22,564 MiB` free at idle, driver `580.82.07`), `torch==2.15.0+cu132` (`cuda`).
   - Host: `System RAM: 52.96 GiB`, `Disk free: 235.58 GiB`.
-  - Compute Units: **`186.47` remaining** after Stage 5a + Stage 5b + all English Stage 5c runs (started at `200.0`).
+  - Compute Units: **`179.42` remaining** after completing Stage 5a, Stage 5b, Stage 5c, Step 4d demo, and archiving `/content/r2-results.zip` (`26` files, `134,051` bytes; started at `200.0`).
 - **Stage 5a `corpus_audit.json` Summary (`eval-frozen-2` / `2026-11-28-4`, full report in [dataset_quality_report.md](file:///c:/Users/It%20Zone/Desktop/Github/CaseGuard/docs/research-rd/dataset_quality_report.md)):**
   - `corpus.documents = 56,658` (`9` statutes, all `kind='statute'`, `source_key='pakistan_code'`; `56,649` judgments), `corpus.chunks = 60,769`, `corpus.section_versions = 0`, `corpus.amendment_events = 0`, `corpus.graph_entities = 66,507`, `corpus.graph_edges = 12,724`, private case chunks = `0`.
   - Judgments (`56,649`): `full_text = 462 (0.82%)`, `headnote_with_text = 6,050 (10.68%)`, `metadata_only_stubs = 50,137 (88.50%)`; `missing_citation_judgments = 47,161`.
@@ -44,10 +44,10 @@
 
 - **Category A — Existing Gold Annotations (`eval/testset/dev.jsonl`, 78 rows, statute-only gold):** `citation_correctness`, `citation_precision`, `gold_recall`, `gold_in_passages`, `not_supported_accuracy`, `unanswerable_declined`, `unflagged_incorrect`.
   - *Verified so far:* Stage 5b `PARITY_IDS` (`n = 12`) `B2` metrics above.
-  - *Remaining:* `[PENDING TRACK A: Runtime 2 Stage 5c]` for `dev12` (`B2+graph`, `B2+issue`, `B2+split`, `B2+issue+split`, `B3`, `B3+graph`) and `dev.jsonl` `ur` & `roman_ur` on `B3+graph`.
+  - *Completed:* Stage 5b `PARITY_IDS` (`n = 12`) `B2` parity (`70/70` deterministic `--rewrite 0`), `dev12` English `5/5` arms (`B2`, `B2+graph`, `B3`, `B3+graph`), Urdu `2/2` (`B2-ur`, `B3+graph-ur`), and Roman Urdu `B3+graph-roman_ur` (`B2-roman_ur` incomplete after 5 retries due to rolling NVIDIA NIM `HTTP 429`).
 - **Category B — New Independent Manual Annotations (`incidents_dev.jsonl` 12 rows, `graph_dev.jsonl` 10 rows, 50-edge KG audit):** multi-issue `gold_statute_recall` (using `eval/run.py` `gold_recall` against manually annotated multi-issue statute gold), `citation_correctness`, `citation_precision`, `gold_in_passages`, `unanswerable_declined`, `unflagged_incorrect`, and KG edge precision.
   - *Verified so far:* Stage 5c `incidents_dev.jsonl` (`n = 12`, `lang = en`, **7/7 arms DONE** — `B2`, `B2+graph`, `B2+split`, `B2+issue`, `B2+issue+split`, `B3`, `B3+graph`, Table 3a below) and `graph_dev.jsonl` `B2` (`n = 10`, `lang = en`, Table 3b below).
-  - *Remaining:* `[PENDING TRACK A: Runtime 2 Stage 5c]` for `graph_dev.jsonl` (`B2+graph`, `B3`, `B3+graph`) and the live cricket/bouncer (`inc-001`) demo trace post-`af284a7`. The stratified 50-edge KG sample (`manual_audit_edge_sample`, `n = 50`) is exported in `graph_audit.json` and remains **UNMEASURED** pending human precision adjudication.
+  - *Completed:* `incidents_dev.jsonl` (`7/7` arms), `graph_dev.jsonl` (`4/4` arms), and Step 4d live cricket/bouncer demo (`demo-bouncer/b2.json` vs `b3_graph.json`). The stratified 50-edge KG sample (`manual_audit_edge_sample`, `n = 50`) is exported in `graph_audit.json` and remains **UNMEASURED** pending human precision adjudication.
 - **Category C — Descriptive Only (Never Quality Proof Alone):** `statute_in_passages`, `judgment_in_passages`, `gate_state`/`execution_outcome` counts, `latency_ms` (`p50`/`p95`), `calls_by_stage`, `tokens`, `peak_vram_mib`.
 - **Category D — Explicitly UNMEASURED:**
   - Judgment retrieval recall/quality on `dev.jsonl` (`0` judgment gold annotations without new annotation).
@@ -89,8 +89,8 @@
 |---|---|---:|---:|---:|---:|---|---:|---:|---:|---:|
 | **A: `B2`** | `20261211T001645.656743Z-B2.json` (`af284a7`) | **`0.600`** | **`0.101`** | **`0.600`** | **`0.900`** | `-` | **`12`** | **`0.600`** | **`56,678`** | **`195,656`** |
 | **B: `B2+graph`** | `20261211T002927.654230Z-B2+graph.json` (`af284a7`) | **`0.500`** | **`0.119`** | **`0.500`** | **`0.800`** | `-` | **`14`** | **`0.600`** | **`67,671`** | **`153,337`** |
-| **C4: `B3`** | Completed (`af284a7`, saved in `/content/r2-results/exp1-graph`) | **`0.700`** | **`0.382`** | **`0.700`** | **`0.900`** | `-` | **`4`** | **`0.700`** | `[PENDING: Step 5 table]` | `[PENDING: Step 5 table]` |
-| **D: `B3+graph`** | Completed (`af284a7`, saved in `/content/r2-results/exp1-graph`) | **`0.700`** | **`0.484`** | **`0.700`** | **`0.800`** | `-` | **`1`** | **`0.700`** | `[PENDING: Step 5 table]` | `[PENDING: Step 5 table]` |
+| **C4: `B3`** | `20261211T004214.447812Z-B3.json` (`af284a7`, `0` errors) | **`0.700`** | **`0.382`** | **`0.700`** | **`0.900`** | `-` | **`4`** | **`0.700`** | **`86,954`** | **`108,715`** |
+| **D: `B3+graph`** | `20261211T005648.731726Z-B3+graph.json` (`af284a7`, `0` errors, `expanded_total=97`) | **`0.700`** | **`0.484`** | **`0.700`** | **`0.800`** | `-` | **`1`** | **`0.700`** | **`81,182`** | **`208,219`** |
 
 **Honest Empirical Takeaway (`graph_dev.jsonl`, `n = 10`, `af284a7`):**
 - Moving from `B2` to `B3+graph` raised `citation_correctness`, statutory `gold_recall`, and `gold_in_passages` each by **+10.0 pp (`0.600` → `0.700`)**, increased `citation_precision` **4.8× (`0.101` → `0.484`, +38.3 pp)**, and cut `unflagged_incorrect` citations by **92% (`12` → `1`)**.
@@ -102,13 +102,30 @@
 |---|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|
 | **`B2` (`staging` `936d2d9`)** | `dev12` (`en`) | `12` | **`1.000`** | **`0.875`** | **`1.000`** | **`1.000`** | **`1.000`** | **`2`** | **`1.000`** | **`26,084`** | **`79,506`** |
 | **`B2` (`feature` `b496779`)** | `dev12` (`en`) | `12` | **`0.917`** | **`0.812`** | **`0.900`** | **`0.917`** | **`1.000`** | **`1`** | **`0.900`** | **`27,851`** | **`70,338`** |
-| **`B2+graph`** (`af284a7`) | `dev12` (`en`) | `12` | **`1.000`** | **`0.778`** | **`1.000`** | **`1.000`** | **`1.000`** | **`3`** | **`1.000`** | `[PENDING: Step 5 table]` | `[PENDING: Step 5 table]` |
-| **`B3`** (`af284a7`) | `dev12` (`en`) | `12` | **`0.917`** | **`0.857`** | **`0.900`** | **`0.917`** | **`1.000`** | **`0`** | **`1.000`** | `[PENDING: Step 5 table]` | `[PENDING: Step 5 table]` |
-| **`B3+graph`** (`af284a7`) | `dev12` (`en`) | `12` | **`0.917`** | **`0.808`** | **`0.900`** | **`0.917`** | **`1.000`** | **`3`** | **`0.900`** | `[PENDING: Step 5 table]` | `[PENDING: Step 5 table]` |
-| **`B3+graph` (`ur`)** (`af284a7`) | `dev.jsonl` (`ur`) | `4` | **`1.000`** | **`0.714`** | **`1.000`** | **`1.000`** | `-` | **`2`** | **`1.000`** | `[PENDING: Step 5 table]` | `[PENDING: Step 5 table]` |
+| **`B2+graph`** (`af284a7`, `expanded_total=89`) | `dev12` (`en`) | `12` | **`1.000`** | **`0.778`** | **`1.000`** | **`1.000`** | **`1.000`** | **`3`** | **`1.000`** | **`15,879`** | **`66,510`** |
+| **`B3`** (`af284a7`, `suff=5, part=4, fail=1, ins=2`) | `dev12` (`en`) | `12` | **`0.917`** | **`0.857`** | **`0.900`** | **`0.917`** | **`1.000`** | **`0`** | **`1.000`** | **`52,293`** | **`90,825`** |
+| **`B3+graph`** (`af284a7`, `suff=6, part=3, ins=3`, `exp=115`) | `dev12` (`en`) | `12` | **`0.917`** | **`0.808`** | **`0.900`** | **`0.917`** | **`1.000`** | **`3`** | **`0.900`** | **`55,846`** | **`112,295`** |
+| **`B2` (`ur`)** (`20261211T034832.312709Z-B2-ur.json`) | `dev.jsonl` (`ur`) | `4` | **`1.000`** | **`0.556`** | **`1.000`** | **`1.000`** | `-` | **`2`** | **`1.000`** | **`71,441`** | **`74,138`** |
+| **`B3+graph` (`ur`)** (`20261211T013949.793923Z-B3+graph-ur.json`, `suff=4`, `exp=46`) | `dev.jsonl` (`ur`) | `4` | **`1.000`** | **`0.714`** | **`1.000`** | **`1.000`** | `-` | **`2`** | **`1.000`** | **`55,815`** | **`58,855`** |
+| **`B3+graph` (`roman_ur`)** (`20261211T035608.067517Z-B3+graph-roman_ur.json`, `suff=1, part=1, fail=2`, `exp=42`) | `dev.jsonl` (`roman_ur`) | `4` | **`0.500`** | **`1.000`** | **`0.500`** | **`0.500`** | `-` | **`0`** | **`1.000`** | **`36,404`** | **`142,555`** |
+| **`B2` (`roman_ur`)** | `dev.jsonl` (`roman_ur`) | `4` | *Incomplete* | — | — | — | — | — | — | — | — |
 
-**Remaining `[PENDING: Runtime 2 Step 4d & 3 ur/roman_ur retries]`:**
-- Three 4-row language runs (`B2-ur`, `B3+graph-roman_ur`, `B2-roman_ur`) and Step 4d live cricket/bouncer `ask_cli` demo (`b2.json` vs `b3_graph.json`) hit an NVIDIA NIM rolling HTTP 429 burst at `01:43:32 UTC` and are queued in the Runtime 2 resume cell with backoff, followed by the full Step 5 summary table (`p50`/`p95` latencies) and `/content/r2-results.zip`.
+**Multilingual & Safety Takeaways (`dev.jsonl` `ur` & `roman_ur`, `n = 4`):**
+- **Urdu (`ur`):** `B3+graph-ur` matched `B2-ur` at `1.000` `correct`, `1.000` `recall`, and `1.000` `gold-in-ctx`, while lifting citation `precision` by **+15.8 pp (`0.556` → `0.714`)** and running **22% faster** (`p50 = 55,815 ms` vs `71,441 ms`), with all `4/4` rows passing the gate (`sufficient = 4`).
+- **Roman Urdu (`roman_ur`):** `B3+graph-roman_ur` achieved `gold-in-ctx = 1.000`, `precision = 1.000`, and `0` unflagged citations, but `2/4` rows failed closed (`gate_state = "failed"`, `abstain_gate_failed`), reducing `correct`/`recall` to `0.500` — an honest finding showing our fail-closed gate prevents hallucination when Nemotron's Roman-Urdu gate JSON fails validation. `B2-roman_ur` exhausted all 5 retry attempts (`45s/90s/120s/180s` sleeps) due to rolling NVIDIA NIM `HTTP 429` throttling and is explicitly marked incomplete.
+
+### 3d. Live Step 4d Motivating Scenario Demo (`demo-bouncer`, `af284a7`)
+
+Prompt: *"A batsman was hit by a bouncer deliberately thrown by a bowler. What legal proceedings could potentially be taken against the bowler, and are there similar judgments?"*
+
+| Metric / Behavior | `B2` (`demo-bouncer/b2.json`) | `B3+graph` (`demo-bouncer/b3_graph.json`) |
+|---|---|---|
+| `answerable` / Latency | `True` / `110,355 ms` | `True` / `166,693 ms` |
+| Issue Extraction (`issue-extract-v1`) | Not run (`rewrite-v1` only) | `4` issues extracted (`incident_scenario`, `3` statute + `2` judgment queries, `0` warnings) |
+| Retrieval & GraphRAG | `dense=50, sparse=50, fused=38, reranked=8` | `fused=66` (`split_rank_agg`: `5` statutes + `3` judgments); **GraphRAG depth 1 in `94 ms`** (`seed=5`, `expanded_total=12`: `6` statutes, `6` judgments) |
+| 5-State Evidence Quality Gate | Not run | **`gate_state = "partial"`**, **`execution_outcome = "generate_qualified"`** (`partial=[issue_1, issue_3]`, `unsupported=[issue_2, issue_4]`, `missing_evidence=4`, `clarifications=3`, `model_assisted_only=True`) |
+| Citations & Trust Layer | `8` total: **`0` verified**, `4` `needs_review` (`1` `support=fail`), **`4` `unverified`** (`existence=fail: no verbatim quote`, `2` `headnote_only`) | `2` total: **`1` `verified`** (`s. 28 CrPC`, NLI `support_score=0.9961`), `1` `needs_review`, **`0` `unverified`** |
+| Qualitative Answer Honesty | Recited compoundability rules (`s. 345 CrPC`) without disclosing missing statutory/procedural coverage | Explicitly qualified gaps (*"do not set out the procedure for registering an FIR under s. 154 CrPC or filing a private complaint under s. 200 CrPC"*); honest defect noted: occasional unparsed `[[p:N]]` markers in `answer-v3` prose |
 
 ---
 

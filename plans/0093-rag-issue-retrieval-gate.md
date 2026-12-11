@@ -1,6 +1,6 @@
 # 0093: Issue-Aware Multi-Query Retrieval, 5-State Evidence Gate & GraphRAG
 
-> **Status:** In progress (Gate 1 implementation, Tier A/B DB tests, Stage 5a/5b, and Stage 5c `incidents_dev` 7/7 + `graph_dev` 4/4 + `dev12` 5/5 + Urdu `B3+graph-ur` DONE; Gate 2 P1 Frontend implemented & verified; Step 4d demo & 3 HTTP-429-interrupted `ur`/`roman_ur` retries resuming on Runtime 2) · **Issue:** – · **PR:** –
+> **Status:** Complete for Gate 1 (Stages 0–5c & Step 4d demo) and Gate 2 (P1 Frontend); ready for PR to `staging` · **Issue:** – · **PR:** –
 
 ## Goal
 
@@ -34,7 +34,7 @@ Improve natural-language legal incident research and Knowledge Graph integration
   - Live NIM 12-row `PARITY_IDS` (`nvidia/nemotron-3.5-super-vl-120b-a12b`):
     - `staging` (`936d2d9`): `correct = 1.000`, `precision = 0.875`, `recall = 1.000`, `not-supp = 1.000`, `unans-decl = 1.000`, `unflagged = 2`, `gold-in-ctx = 1.000`, `p50 = 26,084 ms`, `p95 = 79,506 ms`.
     - `feature` (`b496779`): `correct = 0.917`, `precision = 0.812`, `recall = 0.900`, `not-supp = 0.917`, `unans-decl = 1.000`, `unflagged = 1`, `gold-in-ctx = 0.900`, `p50 = 27,851 ms`, `p95 = 70,338 ms` (caused by 1-row `rewrite-v1` LLM non-determinism on `dev-005`).
-- [ ] **Stage 5c Controlled Exp. 1 + incremental B3 & GraphRAG A/B/C/D ablations (In progress on Runtime 2):**
+- [x] **Stage 5c Controlled Exp. 1 + incremental B3 & GraphRAG A/B/C/D ablations + Step 4d Demo (Completed on Runtime 2; `26` artifacts archived in `/content/r2-results.zip`, `134,051` bytes; `179.42` CU remaining):**
   - **Completed on `incidents_dev.jsonl` (`7/7` DONE, `12` rows, `lang = en`):**
     - `B2` (`20261210T215218.296364Z-B2.json`): `correct = 0.500`, `precision = 0.273`, `recall = 0.350`, `not-supp = 0.833`, `unans-decl = 1.000`, `unflagged = 7`, `gold-in-ctx = 0.400`, `p50 = 59,666 ms`, `p95 = 82,673 ms`.
     - `B2+graph` (`20261210T220358.475918Z-B2+graph.json`): `correct = 0.500`, `precision = 0.213`, `recall = 0.350`, `not-supp = 1.000`, `unans-decl = 1.000`, `unflagged = 10`, `gold-in-ctx = 0.400`, `p50 = 61,070 ms`, `p95 = 104,272 ms`.
@@ -46,15 +46,19 @@ Improve natural-language legal incident research and Knowledge Graph integration
   - **Completed on `graph_dev.jsonl` (`4/4` DONE, `10` rows, `lang = en`, `af284a7`):**
     - `B2` (`20261211T001645.656743Z-B2.json`): `correct = 0.600`, `precision = 0.101`, `recall = 0.600`, `not-supp = 0.900`, `unflagged = 12`, `gold-in-ctx = 0.600`, `p50 = 56,678 ms`, `p95 = 195,656 ms`.
     - `B2+graph` (`20261211T002927.654230Z-B2+graph.json`): `correct = 0.500`, `precision = 0.119`, `recall = 0.500`, `not-supp = 0.800`, `unflagged = 14`, `gold-in-ctx = 0.600`, `p50 = 67,671 ms`, `p95 = 153,337 ms`.
-    - `B3`: **`correct = 0.700`, `precision = 0.382`, `recall = 0.700`, `not-supp = 0.900`, `unflagged = 4`, `gold-in-ctx = 0.700`**.
-    - `B3+graph`: **`correct = 0.700`, `precision = 0.484`, `recall = 0.700`, `not-supp = 0.800`, `unflagged = 1`, `gold-in-ctx = 0.700`** (+10 pp `correct`/`recall`/`gold-in-ctx`, 4.8× `precision`, 92% fewer `unflagged` vs `B2`).
-  - **Completed on `dev12` (`5/5` English arms) & Urdu `B3+graph-ur` (`4/4` rows):**
-    - `B2+graph` (`af284a7`): `correct = 1.000`, `precision = 0.778`, `recall = 1.000`, `not-supp = 1.000`, `unans-decl = 1.000`, `unflagged = 3`, `gold-in-ctx = 1.000`.
-    - `B3` (`af284a7`): `correct = 0.917`, `precision = 0.857`, `recall = 0.900`, `not-supp = 0.917`, `unans-decl = 1.000`, **`unflagged = 0`**, `gold-in-ctx = 1.000`.
-    - `B3+graph` (`af284a7`): `correct = 0.917`, `precision = 0.808`, `recall = 0.900`, `not-supp = 0.917`, `unans-decl = 1.000`, `unflagged = 3`, `gold-in-ctx = 0.900`.
-    - `B3+graph-ur` (`n = 4`, `0` errors): **`correct = 1.000`**, `precision = 0.714`, **`recall = 1.000`**, `not-supp = 1.000`, `unflagged = 2`, `gold-in-ctx = 1.000`.
+    - `B3` (`20261211T004214.447812Z-B3.json`): **`correct = 0.700`, `precision = 0.382`, `recall = 0.700`, `not-supp = 0.900`, `unflagged = 4`, `gold-in-ctx = 0.700`, `p50 = 86,954 ms`, `p95 = 108,715 ms`**.
+    - `B3+graph` (`20261211T005648.731726Z-B3+graph.json`, `expanded_total = 97`): **`correct = 0.700`, `precision = 0.484`, `recall = 0.700`, `not-supp = 0.800`, `unflagged = 1`, `gold-in-ctx = 0.700`, `p50 = 81,182 ms`, `p95 = 208,219 ms`** (+10 pp `correct`/`recall`/`gold-in-ctx`, 4.8× `precision`, 92% fewer `unflagged` vs `B2`).
+  - **Completed on `dev12` (`5/5` English arms), Urdu (`2/2`), & Roman Urdu (`1/2`):**
+    - `B2+graph` (`af284a7`, `en`, `expanded_total = 89`): `correct = 1.000`, `precision = 0.778`, `recall = 1.000`, `not-supp = 1.000`, `unans-decl = 1.000`, `unflagged = 3`, `gold-in-ctx = 1.000`, `p50 = 15,879 ms`, `p95 = 66,510 ms`.
+    - `B3` (`af284a7`, `en`): `correct = 0.917`, `precision = 0.857`, `recall = 0.900`, `not-supp = 0.917`, `unans-decl = 1.000`, **`unflagged = 0`**, `gold-in-ctx = 1.000`, `p50 = 52,293 ms`, `p95 = 90,825 ms`.
+    - `B3+graph` (`af284a7`, `en`, `expanded_total = 115`): `correct = 0.917`, `precision = 0.808`, `recall = 0.900`, `not-supp = 0.917`, `unans-decl = 1.000`, `unflagged = 3`, `gold-in-ctx = 0.900`, `p50 = 55,846 ms`, `p95 = 112,295 ms`.
+    - `B2-ur` (`20261211T034832.312709Z-B2-ur.json`, `n = 4`): `correct = 1.000`, `precision = 0.556`, `recall = 1.000`, `not-supp = 1.000`, `unflagged = 2`, `gold-in-ctx = 1.000`, `p50 = 71,441 ms`, `p95 = 74,138 ms`.
+    - `B3+graph-ur` (`20261211T013949.793923Z-B3+graph-ur.json`, `n = 4`, `sufficient = 4/4`, `expanded_total = 46`): **`correct = 1.000`**, **`precision = 0.714`**, **`recall = 1.000`**, `not-supp = 1.000`, `unflagged = 2`, `gold-in-ctx = 1.000`, `p50 = 55,815 ms`, `p95 = 58,855 ms` (+15.8 pp precision, 22% faster than `B2-ur`).
+    - `B3+graph-roman_ur` (`20261211T035608.067517Z-B3+graph-roman_ur.json`, `n = 4`, `expanded_total = 42`): `correct = 0.500`, `precision = 1.000`, `recall = 0.500`, `not-supp = 0.500`, `unflagged = 0`, `gold-in-ctx = 1.000`, `p50 = 36,404 ms`, `p95 = 142,555 ms` (`2/4` fail-closed `abstain_gate_failed`). `B2-roman_ur` incomplete (exhausted 5 retries due to NVIDIA NIM `HTTP 429`).
+  - **Completed Live Step 4d Cricket/Bouncer Demo (`demo-bouncer/b2.json` vs `b3_graph.json`, `af284a7`):**
+    - `B2` (`110,355 ms`): `8` citations (`0` verified, `4` `needs_review` incl. `1` `support=fail`, `4` `unverified` with `existence=fail` / `2` `headnote_only`).
+    - `B3+graph` (`166,693 ms`): `4` issues extracted, depth-1 GraphRAG in `94 ms` (`expanded_total = 12`, `fused = 66`), `gate_state = "partial"` / `"generate_qualified"`, `2` citations (`1` `verified` `s. 28 CrPC` NLI `0.9961`, `1` `needs_review`, **`0` `unverified`**), explicitly qualifying missing FIR/private-complaint statutory procedures.
   - **Empirical Takeaways (`incidents_dev.jsonl` & `graph_dev.jsonl`):** Split retrieval (`B2+split`) drives the retrieval gain (`gold-in-ctx` `0.400 -> 0.600`, `correct` `0.500 -> 0.667`, `recall` `0.350 -> 0.500`) at modest latency (`59,666 -> 69,284 ms` p50); the Evidence Quality Gate (`B3`) drives the safety/trust gain (`not-supp` `0.833 -> 1.000`, `unflagged` `7 -> 2`, `precision` `0.273 -> 0.326`) at higher reasoning-model latency; combined `B3+graph` achieved the top `gold-in-ctx`, top `precision`, and lowest `unflagged` (`1`) across both `incidents_dev.jsonl` and `graph_dev.jsonl`; issue extraction alone (`B2+issue`) left `gold-in-ctx = 0.400`, confirming split statute/judgment tracks are essential against `50,137` metadata-only judgment stubs.
-  - **Remaining `[PENDING: Runtime 2 Step 4d & 3 ur/roman_ur retries]`:** Step 4d live cricket/bouncer demo (`b2.json` vs `b3_graph.json`), 3 HTTP-429-interrupted 4-row language runs (`B2-ur`, `B3+graph-roman_ur`, `B2-roman_ur`), Step 5 `p50`/`p95` summary latencies, and `/content/r2-results.zip`.
 - [x] **Gate 2 P1 Frontend Interactive Knowledge Graph Explorer, Document Navigation & Research Hub Graph-Derived Evidence:**
   - OpenAPI contracts (`ai.v1.yaml`, `api.v1.yaml`, regenerated `@caseguard/contracts`), Express API `GET /sources/{sourceId}` passage query forwarding (`apps/api/src/routes/sources.ts`, `clients/ai.ts`, `clients/ai-schemas.ts`, `sources-unit.test.ts` `3/3`), interactive SVG `GraphExplorer` + `SourceViewer` + Research Hub `Graph-derived` provenance indicators (`en.json` & `ur.json`).
   - Verified: `pnpm lint`, `pnpm typecheck`, `pnpm test` (`apps/api`: `10` files / `85` passed; `apps/web`: `30/30` files / `241/241` tests passed incl. `rtl-classes` `2/2`, `graph-explorer` `8/8`, `research-graph-evidence` `4/4`, `precedents` `12/12`, `research-hub` `13/13`), `pnpm --filter ./apps/web run build` (`66/66` routes passed), `eval.testset check` (`heldout.jsonl matches FROZEN.sha256` -> `ok`).
